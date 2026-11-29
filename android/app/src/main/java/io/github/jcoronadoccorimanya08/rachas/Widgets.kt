@@ -456,7 +456,7 @@ object WidgetRenderer {
         }
     }
 
-    /** La línea junto a «Tengo un antojo». El segundo valor dice si va en el color de la app. */
+    /** La línea junto a «SOS». El segundo valor dice si va en el color de la app. */
     private fun bitacoraLine(shown: Shown, evening: Boolean): Pair<String, Boolean> {
         val f = shown.frame
         return when (shown.mode) {
@@ -557,7 +557,7 @@ object Widgets {
         IntArray(0)
     }
 
-    fun hasAny(context: Context) = listOf("valq", "bitacora", "billeflash", "midiario", "focusflow").any { ids(context, it).isNotEmpty() }
+    fun hasAny(context: Context) = listOf("valq", "bitacora", "billeflash", "midiario", "focusflow").any { ids(context, it).isNotEmpty() } || Todo.ids(context).isNotEmpty()
 
     /** Tamaño del widget en dp (en vertical: ancho mínimo y alto máximo). */
     private fun sizeDp(manager: AppWidgetManager, id: Int): Pair<Int, Int> {

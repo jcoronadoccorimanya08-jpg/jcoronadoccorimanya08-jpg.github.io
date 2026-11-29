@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Solo para el recordatorio de las 22:30 (sin internet): mostrar la notificación a su hora
          y volver a programarla si reinicias el teléfono. -->
@@ -9,6 +10,12 @@
         android:name="android.permission.SCHEDULE_EXACT_ALARM"
         android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- Sueño automático (3.13, pedido de la persona): con «Acceso a datos de uso» se leen SOLO los eventos de
+         pantalla prendida o apagada y de encender o apagar el celular (Sueno.kt). Nunca qué apps usas. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
 
     <queries>
         <intent>
@@ -108,6 +115,28 @@
             android:name=".FocusAlarmReceiver"
             android:exported="false" />
 
+        <!-- Avisos de la mañana, de la noche, de ir a la cama y de los pagos de mañana (3.13). -->
+        <receiver
+            android:name=".AvisoReceiver"
+            android:exported="false" />
+
+        <!-- Val Q abre esto («rachas://sueno») para llevarte a «Acceso a datos de uso». No hace nada más. -->
+        <activity
+            android:name=".SuenoLinkActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="sueno"
+                    android:scheme="rachas" />
+            </intent-filter>
+        </activity>
+
         <receiver
             android:name=".TickReceiver"
             android:exported="false">
@@ -179,6 +208,18 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_focus_info" />
+        </receiver>
+        <receiver
+            android:name=".TodoWidget"
+            android:exported="false"
+            android:label="@string/widget_todo">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.appwidget.action.APPWIDGET_OPTIONS_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_todo_info" />
         </receiver>
     </application>
 </manifest>

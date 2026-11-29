@@ -77,12 +77,24 @@ abstract class TwaLauncherActivity : Activity() {
             Diag.mark(applicationContext, appKey, Diag.READY)
             // Le avisa a la página que la app está lista para recibir.
             session?.postMessage(MSG_HELLO, null)
+            // Val Q: cómo dormiste (solo horas de pantalla prendida y apagada; ver Sueno.kt).
+            if (appKey == "valq") sendSleep()
         }
 
         override fun onPostMessage(message: String, extras: Bundle?) {
             // Focus Flow: programa (o cancela) la alarma del fin de la sesión.
             if (appKey == "focusflow" && FocusAlarm.handle(applicationContext, message)) {
                 session?.postMessage(MSG_TIMER, null)
+                return
+            }
+            // Val Q: las horas de tus avisos; BilleFlash: tus próximos pagos (para avisarte la noche antes).
+            if (Avisos.handle(applicationContext, appKey, message)) {
+                session?.postMessage(MSG_AVISOS, null)
+                return
+            }
+            // Val Q pide de nuevo el sueño (por ejemplo, después de darle el permiso).
+            if (appKey == "valq" && message == MSG_SLEEP_ASK) {
+                sendSleep()
                 return
             }
             // Confirma a la página que el widget quedó actualizado.
@@ -93,6 +105,15 @@ abstract class TwaLauncherActivity : Activity() {
                 Diag.mark(applicationContext, appKey, Diag.BAD_DATA)
             }
         }
+    }
+
+    /** Calcula el sueño fuera del hilo principal y se lo manda a Val Q. */
+    private fun sendSleep() {
+        val ctx = applicationContext
+        Thread {
+            val msg = runCatching { Sueno.message(ctx) }.getOrNull() ?: return@Thread
+            runOnUiThread { session?.postMessage(msg, null) }
+        }.start()
     }
 
     private fun requestChannel() {
@@ -213,6 +234,8 @@ abstract class TwaLauncherActivity : Activity() {
         const val MSG_HELLO = "rachas:hola"
         const val MSG_SAVED = "rachas:ok"
         const val MSG_TIMER = "rachas:alarma"
+        const val MSG_AVISOS = "rachas:avisos"
+        const val MSG_SLEEP_ASK = "rachas:sueno"
         private const val PREFS = "app"
         private const val KEY_ASKED = "asked_notifications"
         private const val REQ_NOTIFICATIONS = 7

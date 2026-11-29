@@ -46,6 +46,8 @@ object Ticker {
         } catch (_: SecurityException) {
             // Sin permiso de alarmas exactas: el widget igual se actualiza al abrir la app.
         }
+        // Mañana, noche, a la cama y pagos (3.13).
+        Avisos.scheduleAll(context)
     }
 
     /** Próximo cambio del widget: hoy a las 21:00 o, si ya pasó, a medianoche. */
@@ -79,6 +81,7 @@ class TickReceiver : BroadcastReceiver() {
         BilleFlashWidget.updateAll(context)
         DiarioWidget.updateAll(context)
         FocusWidget.updateAll(context)
+        TodoWidget.updateAll(context)
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) FocusAlarm.restore(context)
         Ticker.scheduleAll(context)
     }

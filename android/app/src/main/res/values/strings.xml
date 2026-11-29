@@ -4,7 +4,9 @@
     <string name="widget_valq">Val Q · racha</string>
     <string name="widget_valq_desc">Tu racha, tu día de hoy y tu semana: una montaña por día. Cambia de día solo.</string>
     <string name="widget_bitacora">Racha discreta</string>
-    <string name="widget_bitacora_desc">Tu racha, tu ahorro y tu semana, sin nombres. Con el botón «Tengo un antojo».</string>
+    <string name="widget_bitacora_desc">Tu racha y tu semana, sin nombres. Con el botón «SOS».</string>
+    <string name="widget_todo">Todo en uno</string>
+    <string name="widget_todo_desc">Una fila por app con lo de hoy: Val Q, Bitácora, BilleFlash, Focus Flow y Mi Diario. Toca una fila y se abre esa app.</string>
     <string name="widget_billeflash">BilleFlash · tu plata</string>
     <string name="widget_billeflash_desc">Tu racha de cada noche, lo gastado hoy contra tu límite, lo que queda de la quincena y lo urgente. Con modo discreto.</string>
     <string name="widget_diario">Mi Diario · racha</string>

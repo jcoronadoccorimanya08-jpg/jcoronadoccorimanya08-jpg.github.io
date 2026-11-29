@@ -18,6 +18,7 @@ object WidgetStore {
             "midiario" -> DiarioWidget.updateAll(context)
             "focusflow" -> FocusWidget.updateAll(context)
         }
+        TodoWidget.updateAll(context)
         return true
     }
 

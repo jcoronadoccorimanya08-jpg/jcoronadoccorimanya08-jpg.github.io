@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Bitácora, 4×2 y discreto (sin nombres): racha y ahorro arriba; tu semana al centro; «Tengo un antojo» abajo. -->
+<!-- Bitácora, 4×2 y discreto (sin nombres): racha y ahorro arriba; tu semana al centro; «SOS» abajo. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/background"
     android:layout_width="match_parent"
@@ -114,7 +114,7 @@
                 android:gravity="center"
                 android:paddingStart="16dp"
                 android:paddingEnd="16dp"
-                android:text="Tengo un antojo"
+                android:text="SOS"
                 android:textColor="#FFFFB38A"
                 android:textSize="13sp"
                 android:textStyle="bold" />
