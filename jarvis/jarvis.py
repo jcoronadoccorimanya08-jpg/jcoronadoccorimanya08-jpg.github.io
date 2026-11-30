@@ -220,6 +220,18 @@ class Cerebro:
             print("   [noticias: " + " | ".join(titulares) + "]")
             texto = (f"{texto}\n\nTitulares de hoy sobre {tema}:\n- " + "\n- ".join(titulares)
                      + "\n\nResume estos titulares en dos o tres frases, sin inventar nada más.")
+        consulta = None if tema else poderes.pide_busqueda(texto)
+        if consulta:
+            try:
+                resultados = poderes.buscar_web(consulta)
+            except Exception:
+                return "No pude conectarme a internet para buscar eso."
+            if not resultados:
+                return f"No encontré nada en internet sobre {consulta}."
+            print("   [internet: " + " | ".join(r[:60] for r in resultados) + "]")
+            texto = (f"{texto}\n\nResultados de internet:\n- " + "\n- ".join(resultados)
+                     + "\n\nResponde con lo que dicen estos resultados, en dos o tres frases. "
+                       "Si no alcanza, dilo. No inventes.")
         self.historial.append({"role": "user", "content": texto})
         self.historial = self.historial[-20:]          # memoria corta: últimos 20 mensajes
         for _ in range(5):                              # hasta 5 rondas de herramientas
@@ -519,6 +531,24 @@ def elegir_voz():
             return
 
 
+def configurar_inicio():
+    actual = poderes.nombre()
+    print("¿Cómo quieres que te llame Jarvis? (ej.: señor Coronado, doctor, Valentín)")
+    nuevo = input(f"Nombre [{actual or 'sin nombre'}]: ").strip()
+    if nuevo:
+        poderes.guardar_config(nombre=nuevo)
+    lugar = input(f"¿De qué ciudad quieres el clima? [{poderes.ciudad()}]: ").strip()
+    if lugar:
+        poderes.guardar_config(ciudad=lugar)
+    if input("¿Quieres que Jarvis se encienda solo al prender la laptop? (s/n): ").strip().lower().startswith("s"):
+        ok = poderes.acceso_inicio(True)
+        print("Listo: Jarvis se va a encender solo y te va a saludar." if ok else "No pude activarlo.")
+    else:
+        poderes.acceso_inicio(False)
+        print("Listo: Jarvis no se enciende solo.")
+    print("\nAsí te va a saludar:\n  " + poderes.saludo())
+
+
 def conectar_calendario():
     print("Para que Jarvis lea tu Google Calendar:")
     print("  1. Abre calendar.google.com en la laptop.")
@@ -543,6 +573,7 @@ def main():
     p.add_argument("--clave", action="store_true", help="guardar la clave de ElevenLabs")
     p.add_argument("--voces", action="store_true", help="escuchar y elegir la voz")
     p.add_argument("--calendario", action="store_true", help="conectar Google Calendar")
+    p.add_argument("--inicio", action="store_true", help="nombre, ciudad y encender con Windows")
     modo = p.parse_args()
 
     if modo.clave:
@@ -551,12 +582,20 @@ def main():
         return elegir_voz()
     if modo.calendario:
         return conectar_calendario()
+    if modo.inicio:
+        return configurar_inicio()
 
     global MODELO_IA
-    try:
-        cerebro = Cerebro()
-        instalados = [m.model for m in cerebro.ollama.list().models]
-    except Exception:
+    cerebro = Cerebro()
+    for intento in range(40):                 # al prender la laptop, Ollama tarda en arrancar
+        try:
+            instalados = [m.model for m in cerebro.ollama.list().models]
+            break
+        except Exception:
+            if intento == 0:
+                print("Esperando a que arranque Ollama...")
+            time.sleep(3)
+    else:
         sys.exit("No encuentro Ollama. Ábrelo (la llamita junto a la hora) y vuelve a intentar.")
     if MODELO_IA not in instalados:
         preferidos = ["qwen2.5:7b", "qwen2.5:3b", "llama3.2:3b", "qwen2.5:1.5b"]
@@ -564,7 +603,7 @@ def main():
         if not elegido:
             sys.exit(f"No hay ningún cerebro descargado. Corre:  ollama pull {MODELO_IA}")
         MODELO_IA = elegido
-    print(f"Cerebro: {MODELO_IA}   |   Reloj de la laptop: {ver_hora()}   |   Versión 9")
+    print(f"Cerebro: {MODELO_IA}   |   Reloj de la laptop: {ver_hora()}   |   Versión 10")
 
     if modo.texto:
         poderes.AVISAR = lambda aviso: print(f"\n\a⏰ Jarvis: {aviso}\nTú: ", end="")
@@ -595,8 +634,10 @@ def main():
     activacion = None if modo.voz else Activacion()
     import numpy as np
     import sounddevice as sd
-    cambiar(estado="hablando", jarvis="A sus órdenes. Jarvis en línea.")
-    voz.decir("A sus órdenes. Jarvis en línea.")
+    bienvenida = poderes.saludo()
+    print("Jarvis:", bienvenida)
+    cambiar(estado="hablando", jarvis=bienvenida)
+    voz.decir(bienvenida)
 
     while True:
         try:

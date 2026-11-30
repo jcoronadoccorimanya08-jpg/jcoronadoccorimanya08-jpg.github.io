@@ -329,3 +329,78 @@ def ejecutar(texto: str):
         return abrir(m.group(2)) or None
 
     return None
+
+
+# ----------------------------------------------------------------- internet
+def pide_busqueda(texto: str):
+    """'Busca en internet quién ganó el partido' -> 'quién ganó el partido'. None si no pide buscar."""
+    t = limpiar(texto)
+    m = re.search(r"\b(busca|buscame|investiga|googlea|averigua)\b(\s+en\s+(internet|google|la web))?\s+(.*)", t)
+    if m and m.group(4).strip():
+        return m.group(4).strip()
+    m = re.search(r"\ben internet\b\s*(.*)", t)
+    if m and m.group(1).strip():
+        return m.group(1).strip()
+    return None
+
+
+def buscar_web(consulta: str, cuantos=5):
+    """Resultados de DuckDuckGo (título y resumen). Solo viaja la búsqueda."""
+    import html as html_lib
+    datos = leer_url("https://html.duckduckgo.com/html/?kl=xl-es&q=" + urllib.parse.quote(consulta)).decode("utf-8", "ignore")
+    titulos = re.findall(r'class="result__a"[^>]*>(.*?)</a>', datos, re.S)
+    resumenes = re.findall(r'class="result__snippet"[^>]*>(.*?)</a>', datos, re.S)
+    quitar = lambda x: html_lib.unescape(re.sub(r"<[^>]+>", "", x)).strip()
+    return [f"{quitar(t)}: {quitar(r)}" for t, r in zip(titulos, resumenes)][:cuantos]
+
+
+# ----------------------------------------------------------------- saludo del día
+def nombre():
+    return config().get("nombre", "")
+
+
+def saludo():
+    """'Buenos días, señor Coronado. Son las 7:40...' con clima y agenda si se puede."""
+    ahora = datetime.datetime.now()
+    momento = "Buenos días" if ahora.hour < 12 else "Buenas tardes" if ahora.hour < 19 else "Buenas noches"
+    quien = f", {nombre()}" if nombre() else ""
+    partes = [f"{momento}{quien}. Son las {ahora:%H:%M}."]
+    try:
+        partes.append(clima(ciudad()))
+    except Exception:
+        pass
+    try:
+        eventos = eventos_del_dia(ahora.date())
+        if eventos is not None:
+            futuros = [(h, n) for h, n in eventos if h == "todo el día" or h >= f"{ahora:%H:%M}"]
+            if futuros:
+                lista = "; ".join(f"a las {h}, {n}" if h != "todo el día" else n for h, n in futuros[:3])
+                partes.append(f"En tu agenda tienes: {lista}.")
+            else:
+                partes.append("No tienes nada más en la agenda por hoy.")
+    except Exception:
+        pass
+    if ahora.hour < 12:
+        partes.append("¿Cómo amaneciste? ¿Qué vamos a hacer hoy?")
+    elif ahora.hour < 19:
+        partes.append("¿Qué tal va el día? ¿En qué te ayudo?")
+    else:
+        partes.append("¿Cómo estuvo el día? ¿En qué te ayudo?")
+    return " ".join(partes)
+
+
+# ----------------------------------------------------------------- encender con Windows
+def acceso_inicio(activar: bool):
+    """Crea o borra el acceso directo de Jarvis en la carpeta Inicio de Windows."""
+    if not EN_WINDOWS:
+        return False
+    destino = "[Environment]::GetFolderPath('Startup')+'\\Jarvis.lnk'"
+    if activar:
+        orden = (f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut({destino}); "
+                 f"$s.TargetPath='{CARPETA / 'iniciar_jarvis.bat'}'; $s.WorkingDirectory='{CARPETA}'; "
+                 f"$s.IconLocation='{CARPETA / 'jarvis.ico'}'; $s.WindowStyle=7; $s.Save()")
+    else:
+        orden = f"Remove-Item ({destino}) -ErrorAction SilentlyContinue"
+    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", orden],
+                       capture_output=True)
+    return r.returncode == 0
