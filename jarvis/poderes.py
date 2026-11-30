@@ -88,6 +88,27 @@ def minutos_en(t: str):
     return n
 
 
+def ruta_chrome():
+    if not EN_WINDOWS:
+        return None
+    for r in (r"%ProgramFiles%\Google\Chrome\Application\chrome.exe",
+              r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe",
+              r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"):
+        r = os.path.expandvars(r)
+        if os.path.exists(r):
+            return r
+    return None
+
+
+def abrir_url(url):
+    """Abre en Chrome si está instalado; si no, en el navegador de siempre."""
+    chrome = ruta_chrome()
+    if chrome:
+        subprocess.Popen([chrome, url])
+    else:
+        webbrowser.open(url)
+
+
 # ----------------------------------------------------------- teclas de Windows
 TECLAS = {"subir": 0xAF, "bajar": 0xAE, "silencio": 0xAD,
           "pausa": 0xB3, "siguiente": 0xB0, "anterior": 0xB1}
@@ -119,9 +140,9 @@ def poner_musica(que: str):
     except Exception:
         video = None
     if video:
-        webbrowser.open(f"https://music.youtube.com/watch?v={video}")
+        abrir_url(f"https://music.youtube.com/watch?v={video}")
     else:
-        webbrowser.open("https://music.youtube.com/search?q=" + urllib.parse.quote(que))
+        abrir_url("https://music.youtube.com/search?q=" + urllib.parse.quote(que))
     return f"Poniendo {que}."
 
 
@@ -224,7 +245,7 @@ def abrir(que: str):
     que = que.strip()
     for nombre, url in WEBS.items():
         if nombre in que:
-            webbrowser.open(url)
+            abrir_url(url)
             return f"Abriendo {nombre}."
     for nombre, programa in PROGRAMAS.items():
         if nombre in que:
@@ -298,7 +319,7 @@ def ejecutar(texto: str):
     # Focus Flow
     if "focus" in t or "pomodoro" in t or re.search(r"\b(sesion de estudio|a estudiar|empezar a estudiar|"
                                                     r"empieza a estudiar|modo estudio)\b", t):
-        webbrowser.open(f"{SITIO}/focus-flow/")
+        abrir_url(f"{SITIO}/focus-flow/")
         return "Abriendo Focus Flow. A darle con todo."
 
     # Calendario
@@ -344,14 +365,54 @@ def pide_busqueda(texto: str):
     return None
 
 
-def buscar_web(consulta: str, cuantos=5):
-    """Resultados de DuckDuckGo (título y resumen). Solo viaja la búsqueda."""
+def buscar_groq(consulta: str):
+    """Groq Compound busca en internet por su cuenta y responde con datos actuales (gratis con tu clave)."""
+    import gratis
+    if not gratis.leer_clave():
+        return None
+    for modelo in ("groq/compound-mini", "groq/compound"):
+        try:
+            r = gratis.pedir("/chat/completions", {"model": modelo, "max_tokens": 700, "messages": [
+                {"role": "user", "content": f"Busca en internet y responde en español, con datos concretos, "
+                                            f"cifras y la fecha de la información: {consulta}"}]})
+            texto = (r["choices"][0]["message"].get("content") or "").strip()
+            if texto:
+                return texto
+        except Exception:
+            continue
+    return None
+
+
+def buscar_ddg(consulta: str, cuantos=5):
     import html as html_lib
     datos = leer_url("https://html.duckduckgo.com/html/?kl=xl-es&q=" + urllib.parse.quote(consulta)).decode("utf-8", "ignore")
     titulos = re.findall(r'class="result__a"[^>]*>(.*?)</a>', datos, re.S)
     resumenes = re.findall(r'class="result__snippet"[^>]*>(.*?)</a>', datos, re.S)
     quitar = lambda x: html_lib.unescape(re.sub(r"<[^>]+>", "", x)).strip()
     return [f"{quitar(t)}: {quitar(r)}" for t, r in zip(titulos, resumenes)][:cuantos]
+
+
+def buscar_wikipedia(consulta: str, cuantos=3):
+    import html as html_lib
+    datos = json.loads(leer_url("https://es.wikipedia.org/w/api.php?action=query&list=search&format=json"
+                                f"&srlimit={cuantos}&srsearch=" + urllib.parse.quote(consulta)))
+    return [f"{r['title']}: {html_lib.unescape(re.sub(r'<[^>]+>', '', r['snippet']))}"
+            for r in datos.get("query", {}).get("search", [])]
+
+
+def buscar_web(consulta: str, cuantos=5):
+    """Primero Groq Compound (busca de verdad); si no, DuckDuckGo; si no, Wikipedia."""
+    respuesta = buscar_groq(consulta)
+    if respuesta:
+        return [respuesta]
+    for buscador in (buscar_ddg, buscar_wikipedia):
+        try:
+            resultados = buscador(consulta)
+            if resultados:
+                return resultados[:cuantos]
+        except Exception:
+            continue
+    return []
 
 
 # ----------------------------------------------------------------- saludo del día

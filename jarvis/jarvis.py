@@ -61,7 +61,7 @@ def voz_elegida():
 
 MODELO_ELEVEN = "eleven_flash_v2_5"   # el más rápido, habla español
 ARCHIVO_MEMORIA = CARPETA / "memoria.json"
-SENSIBILIDAD_ACTIVACION = 0.5     # bájalo a 0.3 si no te escucha, súbelo si se activa solo
+SENSIBILIDAD_ACTIVACION = poderes.config().get("sensibilidad", 0.35)   # menos = te oye más fácil
 FRECUENCIA = 16000                # Whisper y openWakeWord trabajan a 16 kHz
 
 SITIO = "https://jcoronadoccorimanya08-jpg.github.io"
@@ -104,7 +104,7 @@ def abrir_app(nombre: str):
     clave = nombre.lower().replace("á", "a").replace("í", "i").strip()
     for app, url in APPS.items():
         if app in clave or clave in app:
-            webbrowser.open(url)
+            poderes.abrir_url(url)
             return f"Abrí {app}."
     return f"No conozco esa app. Las que tengo son: {', '.join(APPS)}."
 
@@ -371,7 +371,7 @@ class Oido:
         print("Cargando el oído (Whisper)...")
         self.modelo = WhisperModel(MODELO_OIDO, device="cpu", compute_type="int8")
 
-    def grabar(self, max_seg=15, silencio_seg=1.5):
+    def grabar(self, max_seg=15, silencio_seg=1.5, espera_seg=6):
         """Graba hasta que dejes de hablar ~1 segundo."""
         np = self.np
         bloque = int(FRECUENCIA * 0.1)
@@ -387,12 +387,12 @@ class Oido:
                     callado += 1
                 if hablo and callado * 0.1 > silencio_seg:
                     break
-                if not hablo and len(audio) * 0.1 > 6:   # 6 s sin hablar: nada
+                if not hablo and len(audio) * 0.1 > espera_seg:   # no habló: nada
                     return None
         return np.concatenate(audio)
 
-    def escuchar(self):
-        audio = self.grabar()
+    def escuchar(self, espera_seg=6):
+        audio = self.grabar(espera_seg=espera_seg)
         if audio is None:
             return ""
         partes, _ = self.modelo.transcribe(audio, language="es", vad_filter=True, beam_size=5,
@@ -639,7 +639,7 @@ def main():
             nube.modelo(), nube.modelo())
     else:
         MODELO_IA_VISIBLE = MODELO_IA
-    print(f"Cerebro: {MODELO_IA_VISIBLE}   |   Reloj de la laptop: {ver_hora()}   |   Versión 12")
+    print(f"Cerebro: {MODELO_IA_VISIBLE}   |   Reloj de la laptop: {ver_hora()}   |   Versión 13")
 
     if modo.texto:
         poderes.AVISAR = lambda aviso: print(f"\n\a⏰ Jarvis: {aviso}\nTú: ", end="")
@@ -690,12 +690,22 @@ def main():
                     print("(No te escuché. Intenta otra vez, más cerca del micrófono.)")
                     cambiar(jarvis="No te escuché bien. Inténtalo otra vez.")
                     continue
-                print("Tú:", texto)
-                if any(x in texto.lower() for x in ("apágate", "apagate", "descansa jarvis")):
-                    cambiar(estado="apagado", tu=texto, jarvis="Hasta luego. Aquí estaré.")
-                    voz.decir("Hasta luego. Aquí estaré.")
-                    return
-                conversar(cerebro, voz, texto)
+                # Conversación seguida: después de responder, sigue escuchando unos segundos
+                # sin que digas "Hey Jarvis" otra vez. Si te quedas callado, vuelve a esperar.
+                while texto:
+                    print("Tú:", texto)
+                    if any(x in texto.lower() for x in ("apágate", "apagate", "descansa jarvis")):
+                        cambiar(estado="apagado", tu=texto, jarvis="Hasta luego. Aquí estaré.")
+                        voz.decir("Hasta luego. Aquí estaré.")
+                        return
+                    if any(x in poderes.limpiar(texto) for x in ("gracias", "eso es todo", "nada mas", "listo jarvis")):
+                        cambiar(estado="hablando", tu=texto, jarvis="Cuando quieras.")
+                        voz.decir("Cuando quieras.")
+                        break
+                    conversar(cerebro, voz, texto)
+                    cambiar(estado="escuchando")
+                    print("🎙️  ¿Algo más? (te escucho unos segundos)")
+                    texto = oido.escuchar(espera_seg=poderes.config().get("seguir_escuchando", 5))
         except KeyboardInterrupt:
             print("\nHasta luego.")
             return
