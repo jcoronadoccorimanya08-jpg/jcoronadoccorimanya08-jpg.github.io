@@ -602,7 +602,8 @@ def acceso_inicio(activar: bool):
         return False
     destino = "[Environment]::GetFolderPath('Startup')+'\\Jarvis.lnk'"
     if activar:
-        orden = (f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut({destino}); "
+        orden = (f"Get-ChildItem -LiteralPath '{CARPETA}' -File | Unblock-File; "
+                 f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut({destino}); "
                  f"$s.TargetPath='{CARPETA / 'iniciar_jarvis.bat'}'; $s.WorkingDirectory='{CARPETA}'; "
                  f"$s.IconLocation='{CARPETA / 'jarvis.ico'}'; $s.WindowStyle=7; $s.Save()")
     else:

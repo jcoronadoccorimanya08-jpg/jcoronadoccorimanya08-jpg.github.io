@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Jarvis</title>
+<title>Rojo</title>
 <style>
   :root {
     --fondo: #05080d;
@@ -81,7 +81,7 @@
 </head>
 <body data-estado="cargando">
   <header>
-    <span>J.A.R.V.I.S · <span id="info">cargando</span></span>
+    <span><span id="nombre">ROJO</span> · <span id="info">cargando</span></span>
     <span id="reloj">--:--</span>
   </header>
 
@@ -92,7 +92,7 @@
   <div id="estado">Cargando</div>
 
   <div class="conversa">
-    <div class="burbuja"><b>Tú</b><span id="tu">Di «Hey Jarvis» o toca el núcleo.</span></div>
+    <div class="burbuja"><b>Tú</b><span id="tu">Di «Rojo» o toca el núcleo.</span></div>
     <div class="burbuja"><b>Jarvis</b><span id="jarvis">…</span></div>
   </div>
 
@@ -135,6 +135,7 @@
       $("estado").textContent = NOMBRES[e.estado] || e.estado;
       if (e.tu) $("tu").textContent = e.tu;
       if (e.jarvis) $("jarvis").textContent = e.jarvis;
+      if (e.nombre) { $("nombre").textContent = e.nombre.toUpperCase(); document.title = e.nombre; }
       $("info").textContent = [e.cerebro, e.voz].filter(Boolean).join(" · ") || "cargando";
       $("desconectado").style.display = "none";
     } catch {

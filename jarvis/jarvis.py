@@ -17,6 +17,7 @@ os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")   # avisos inofens
 import warnings
 warnings.filterwarnings("ignore")
 import argparse
+import re
 import datetime
 import json
 import sys
@@ -74,7 +75,8 @@ APPS = {
     "focus flow": f"{SITIO}/focus-flow/",
 }
 
-PERSONALIDAD = """Eres Jarvis, el asistente personal de tu usuario, que es peruano.
+ASISTENTE = poderes.config().get("asistente", "Rojo")   # su nombre: también es la palabra para despertarlo
+PERSONALIDAD = f"""Eres {ASISTENTE}, el asistente personal de tu usuario, que es peruano.
 Hablas en español de forma breve, clara y con un toque de humor elegante.
 Tus respuestas se leen en voz alta: no uses listas, emojis, asteriscos ni markdown,
 y responde en una a tres frases salvo que te pidan más.
@@ -402,27 +404,62 @@ class Oido:
 
 # ----------------------------------------------------------- activación
 class Activacion:
-    def __init__(self):
+    """Escucha siempre y, cuando oyes a alguien hablar, revisa con el oído en español si dijo el nombre.
+    Funciona con cualquier nombre ("Rojo") y permite decir todo de corrido: "Rojo, ¿qué hora es?"."""
+
+    def __init__(self, oido):
         import numpy as np
         import sounddevice as sd
-        import openwakeword
-        from openwakeword.model import Model
-        self.np, self.sd = np, sd
-        openwakeword.utils.download_models(["hey_jarvis"])
-        self.modelo = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx")
+        self.np, self.sd, self.oido = np, sd, oido
+        nombres = poderes.config().get("palabras_activacion") or [ASISTENTE]
+        self.palabras = [poderes.limpiar(n) for n in nombres if n.strip()]
+        self.ruido = 0.01
 
-    def esperar(self, boton=None):
-        """Vuelve cuando oye "Hey Jarvis" o cuando tocan el botón de la pantalla."""
-        print('\n(Esperando "Hey Jarvis"...)')
-        with self.sd.InputStream(samplerate=FRECUENCIA, channels=1, dtype="int16", blocksize=1280) as mic:
+    def _frase(self, boton):
+        """Graba una frase (desde que empiezas a hablar hasta una pausa). None si tocaron el botón."""
+        np = self.np
+        bloque = int(FRECUENCIA * 0.1)
+        previo, frase, callado = [], [], 0
+        with self.sd.InputStream(samplerate=FRECUENCIA, channels=1, dtype="float32") as mic:
             while True:
-                trozo = mic.read(1280)[0][:, 0]
                 if boton is not None and boton.is_set():
                     boton.clear()
-                    return
-                if max(self.modelo.predict(trozo).values()) > SENSIBILIDAD_ACTIVACION:
-                    self.modelo.reset()
-                    return
+                    return None
+                trozo = mic.read(bloque)[0][:, 0]
+                energia = float(np.sqrt(np.mean(trozo ** 2)))
+                umbral = max(self.ruido * 3, 0.006)
+                if not frase:
+                    if energia > umbral:
+                        frase = previo[-3:] + [trozo]          # incluye un poquito antes de que hablaras
+                    else:
+                        self.ruido = 0.95 * self.ruido + 0.05 * energia   # se adapta al ruido del cuarto
+                        previo = (previo + [trozo])[-3:]
+                    continue
+                frase.append(trozo)
+                callado = callado + 1 if energia <= umbral else 0
+                if callado >= 7 or len(frase) >= 60:           # 0.7 s de pausa, o 6 s de frase
+                    return np.concatenate(frase)
+
+    def esperar(self, boton=None):
+        """Vuelve cuando oye su nombre (o tocan el núcleo). Devuelve lo que dijiste después del nombre."""
+        print(f'\n(Esperando "{ASISTENTE}"... puedes decir: "{ASISTENTE}, ¿qué hora es?")')
+        while True:
+            audio = self._frase(boton)
+            if audio is None:
+                return ""
+            if len(audio) < FRECUENCIA * 0.3:
+                continue
+            partes, _ = self.oido.modelo.transcribe(audio, language="es", beam_size=1, vad_filter=True,
+                                                    initial_prompt=f"{ASISTENTE}, ¿qué hora es? {ASISTENTE}, pon música.")
+            texto = " ".join(p.text for p in partes).strip()
+            if not texto:
+                continue
+            print(f"   (oí: {texto})")
+            palabras = texto.split()
+            for i, palabra in enumerate(palabras):
+                if poderes.limpiar(palabra) in self.palabras:
+                    resto = " ".join(palabras[i + 1:]).strip(" ,.;:!¡¿?")
+                    return resto if len(resto) >= 3 else ""
 
 
 def pitido(sd, np):
@@ -556,6 +593,9 @@ def configurar_inicio():
     nuevo = input(f"Nombre [{actual or 'sin nombre'}]: ").strip()
     if nuevo:
         poderes.guardar_config(nombre=nuevo)
+    asistente = input(f"¿Cómo se llama tu asistente? Es la palabra para despertarlo [{ASISTENTE}]: ").strip()
+    if asistente:
+        poderes.guardar_config(asistente=asistente, palabras_activacion=[asistente])
     lugar = input(f"¿De qué ciudad quieres el clima? [{poderes.ciudad()}]: ").strip()
     if lugar:
         poderes.guardar_config(ciudad=lugar)
@@ -639,7 +679,7 @@ def main():
             nube.modelo(), nube.modelo())
     else:
         MODELO_IA_VISIBLE = MODELO_IA
-    print(f"Cerebro: {MODELO_IA_VISIBLE}   |   Reloj de la laptop: {ver_hora()}   |   Versión 16")
+    print(f"Cerebro: {MODELO_IA_VISIBLE}   |   Reloj de la laptop: {ver_hora()}   |   Versión 17")
 
     if modo.texto:
         poderes.AVISAR = lambda aviso: print(f"\n\a⏰ Jarvis: {aviso}\nTú: ", end="")
@@ -651,7 +691,7 @@ def main():
 
     boton, candado = threading.Event(), threading.Lock()
     if modo.pantalla:
-        cambiar(cerebro=MODELO_IA_VISIBLE)
+        cambiar(cerebro=MODELO_IA_VISIBLE, nombre=ASISTENTE)
         print("Abriendo la pantalla de Jarvis en tu navegador...")
     voz = Voz()
     cambiar(voz=voz.nombre)
@@ -668,7 +708,7 @@ def main():
     poderes.AVISAR = avisar
     threading.Thread(target=poderes.vigilar_agenda, daemon=True).start()   # avisos antes de cada evento
     oido = Oido()
-    activacion = None if modo.voz else Activacion()
+    activacion = None if modo.voz else Activacion(oido)
     import numpy as np
     import sounddevice as sd
     bienvenida = poderes.saludo()
@@ -679,14 +719,18 @@ def main():
     while True:
         try:
             cambiar(estado="esperando")
+            resto = ""
             if activacion:
-                activacion.esperar(boton)
+                resto = activacion.esperar(boton)
             else:
                 input("\n[Enter para hablar, Ctrl+C para salir] ")
             with candado:
-                pitido(sd, np)
-                cambiar(estado="escuchando", tu="", jarvis="")
-                texto = oido.escuchar()
+                if resto:                                    # "Rojo, ¿qué hora es?": ya tenemos la pregunta
+                    texto = resto
+                else:
+                    pitido(sd, np)
+                    cambiar(estado="escuchando", tu="", jarvis="")
+                    texto = oido.escuchar()
                 if not texto:
                     print("(No te escuché. Intenta otra vez, más cerca del micrófono.)")
                     cambiar(jarvis="No te escuché bien. Inténtalo otra vez.")
@@ -695,7 +739,7 @@ def main():
                 # sin que digas "Hey Jarvis" otra vez. Si te quedas callado, vuelve a esperar.
                 while texto:
                     print("Tú:", texto)
-                    if any(x in texto.lower() for x in ("apágate", "apagate", "descansa jarvis")):
+                    if any(x in poderes.limpiar(texto) for x in ("apagate", f"descansa {poderes.limpiar(ASISTENTE)}")):
                         cambiar(estado="apagado", tu=texto, jarvis="Hasta luego. Aquí estaré.")
                         voz.decir("Hasta luego. Aquí estaré.")
                         return
