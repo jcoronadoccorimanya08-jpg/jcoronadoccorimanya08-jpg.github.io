@@ -57,6 +57,12 @@ HERRAMIENTAS = [
     {"name": "mis_apps", "description": "Lo de hoy en las apps del usuario: racha, hábitos, gastos, estudio, diario "
                                         "o sus pagos fijos. app: todas, valq, bitacora, billeflash, focusflow, midiario o pagos.",
      "input_schema": {"type": "object", "properties": {"app": {"type": "string"}}, "required": ["app"]}},
+    {"name": "controlar_pc", "description": "Acciones en la laptop: minimizar_todo (mostrar el escritorio), "
+                                            "captura_pantalla, bloquear, subir_volumen, bajar_volumen, silenciar, "
+                                            "pausar_musica, siguiente_cancion, cancion_anterior, cerrar_lo_ultimo.",
+     "input_schema": {"type": "object", "properties": {"accion": {"type": "string", "enum": [
+         "minimizar_todo", "captura_pantalla", "bloquear", "subir_volumen", "bajar_volumen", "silenciar",
+         "pausar_musica", "siguiente_cancion", "cancion_anterior", "cerrar_lo_ultimo"]}}, "required": ["accion"]}},
     {"name": "cancelar_apagado", "description": "Cancela un apagado programado.",
      "input_schema": {"type": "object", "properties": {}}},
 ]
@@ -97,6 +103,7 @@ class Nube:
                 f"{'reinicia' if reiniciar else 'apaga'} la laptop en {int(minutos) or 1} minutos"),
             "cancelar_apagado": lambda: poderes.ejecutar("cancela el apagado"),
             "cerrar": lambda que: poderes.cerrar(que),
+            "controlar_pc": lambda accion: poderes.controlar_pc(accion),
             "mis_apps": lambda app: __import__("apps").pagos(30) if app == "pagos" else (
                 __import__("apps").resumen(app) if app in __import__("apps").NOMBRES
                 else __import__("apps").resumen_todas()),

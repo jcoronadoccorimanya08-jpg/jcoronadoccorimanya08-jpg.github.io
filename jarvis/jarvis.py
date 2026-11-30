@@ -364,22 +364,53 @@ class Voz:
 
 
 # ----------------------------------------------------------------- oído
+PISTA = "Conversación en español de Bolivia con Rojo, el asistente. Rojo, ¿qué hora es? Pon música, cierra eso, minimiza todo."
+VARIANTES_ROJO = {"rojo", "roja", "rojos", "rojito", "rocho", "roho", "rolo", "rojó"}
+
+
 class Oido:
+    """Dos oídos: uno liviano en la laptop (solo para oír "Rojo", al toque) y uno preciso para tus frases:
+    Groq (Whisper grande, gratis) si hay clave; si no hay internet, el de la laptop."""
+
     def __init__(self):
         import numpy as np
         import sounddevice as sd
         from faster_whisper import WhisperModel
         self.np, self.sd = np, sd
-        print("Cargando el oído (Whisper)...")
-        self.modelo = WhisperModel(MODELO_OIDO, device="cpu", compute_type="int8")
+        print("Cargando el oído...")
+        self.rapido = WhisperModel(poderes.config().get("oido_rapido", "base"), device="cpu", compute_type="int8")
+        self._preciso = None
 
-    def grabar(self, max_seg=15, silencio_seg=1.5, espera_seg=6):
+    @property
+    def modelo(self):
+        if self._preciso is None:                          # solo se carga si Groq no está
+            from faster_whisper import WhisperModel
+            self._preciso = WhisperModel(MODELO_OIDO, device="cpu", compute_type="int8")
+        return self._preciso
+
+    def texto(self, audio, rapido=False):
+        """Voz -> texto. rapido=True: el oído liviano (para la palabra "Rojo")."""
+        if rapido:
+            partes, _ = self.rapido.transcribe(audio, language="es", beam_size=1, vad_filter=True,
+                                               initial_prompt="Rojo, ¿qué hora es? Rojo, pon música.")
+            return " ".join(p.text for p in partes).strip()
+        import gratis
+        t0 = time.time()
+        dicho = gratis.transcribir(audio, pista=PISTA)
+        if dicho is None:
+            partes, _ = self.modelo.transcribe(audio, language="es", vad_filter=True, beam_size=1,
+                                               initial_prompt=PISTA)
+            dicho = " ".join(p.text for p in partes).strip()
+        print(f"   (oído: {time.time() - t0:.1f} s)")
+        return dicho
+
+    def grabar(self, max_seg=15, silencio_seg=1.2, espera_seg=6):
         """Graba hasta que dejes de hablar ~1 segundo."""
         np = self.np
         bloque = int(FRECUENCIA * 0.1)
         audio, callado, hablo = [], 0, False
         with self.sd.InputStream(samplerate=FRECUENCIA, channels=1, dtype="float32") as mic:
-            ruido = max(np.sqrt(np.mean(mic.read(bloque)[0] ** 2)) * 3, 0.01)
+            ruido = max(np.sqrt(np.mean(mic.read(bloque)[0] ** 2)) * 2.5, 0.004)
             for _ in range(int(max_seg / 0.1)):
                 trozo = mic.read(bloque)[0][:, 0]
                 audio.append(trozo)
@@ -395,25 +426,25 @@ class Oido:
 
     def escuchar(self, espera_seg=6):
         audio = self.grabar(espera_seg=espera_seg)
-        if audio is None:
-            return ""
-        partes, _ = self.modelo.transcribe(audio, language="es", vad_filter=True, beam_size=5,
-                                           initial_prompt="Conversación en español con Jarvis, el asistente. Hola Jarvis, ¿qué tal? Pon música, ¿qué tengo hoy?, abre Focus Flow, sube el volumen.")
-        return " ".join(p.text for p in partes).strip()
+        return "" if audio is None else self.texto(audio)
 
 
 # ----------------------------------------------------------- activación
 class Activacion:
-    """Escucha siempre y, cuando oyes a alguien hablar, revisa con el oído en español si dijo el nombre.
-    Funciona con cualquier nombre ("Rojo") y permite decir todo de corrido: "Rojo, ¿qué hora es?"."""
+    """Escucha siempre. Cuando alguien habla, el oído liviano revisa solo el comienzo de la frase buscando
+    "Rojo" (rápido, sin saturar la laptop). Si lo dijiste, la frase entera la transcribe el oído preciso.
+    Así puedes decir todo de corrido: "Rojo, ¿qué hora es?"."""
 
     def __init__(self, oido):
         import numpy as np
         import sounddevice as sd
         self.np, self.sd, self.oido = np, sd, oido
         nombres = poderes.config().get("palabras_activacion") or [ASISTENTE]
-        self.palabras = [poderes.limpiar(n) for n in nombres if n.strip()]
-        self.ruido = 0.01
+        self.palabras = {poderes.limpiar(n) for n in nombres if n.strip()}
+        if "rojo" in self.palabras:
+            self.palabras |= VARIANTES_ROJO
+        self.ruido = 0.005
+        self.sensibilidad = float(poderes.config().get("sensibilidad_voz", 2.5))   # menos = te oye más fácil
 
     def _frase(self, boton):
         """Graba una frase (desde que empiezas a hablar hasta una pausa). None si tocaron el botón."""
@@ -427,18 +458,25 @@ class Activacion:
                     return None
                 trozo = mic.read(bloque)[0][:, 0]
                 energia = float(np.sqrt(np.mean(trozo ** 2)))
-                umbral = max(self.ruido * 3, 0.006)
+                umbral = max(self.ruido * self.sensibilidad, 0.003)
                 if not frase:
                     if energia > umbral:
-                        frase = previo[-3:] + [trozo]          # incluye un poquito antes de que hablaras
+                        frase = previo[-4:] + [trozo]          # incluye un poquito antes de que hablaras
                     else:
                         self.ruido = 0.95 * self.ruido + 0.05 * energia   # se adapta al ruido del cuarto
-                        previo = (previo + [trozo])[-3:]
+                        previo = (previo + [trozo])[-4:]
                     continue
                 frase.append(trozo)
                 callado = callado + 1 if energia <= umbral else 0
-                if callado >= 7 or len(frase) >= 60:           # 0.7 s de pausa, o 6 s de frase
+                if callado >= 6 or len(frase) >= 80:           # 0.6 s de pausa, o 8 s de frase
                     return np.concatenate(frase)
+
+    def _tiene_nombre(self, texto):
+        palabras = texto.split()
+        for i, palabra in enumerate(palabras[:3]):              # el nombre va al comienzo ("Oye Rojo...")
+            if poderes.limpiar(palabra) in self.palabras:
+                return i
+        return None
 
     def esperar(self, boton=None):
         """Vuelve cuando oye su nombre (o tocan el núcleo). Devuelve lo que dijiste después del nombre."""
@@ -449,17 +487,20 @@ class Activacion:
                 return ""
             if len(audio) < FRECUENCIA * 0.3:
                 continue
-            partes, _ = self.oido.modelo.transcribe(audio, language="es", beam_size=1, vad_filter=True,
-                                                    initial_prompt=f"{ASISTENTE}, ¿qué hora es? {ASISTENTE}, pon música.")
-            texto = " ".join(p.text for p in partes).strip()
+            inicio = audio[: int(FRECUENCIA * 2.5)]             # solo el comienzo: es mucho más rápido
+            texto = self.oido.texto(inicio, rapido=True)
             if not texto:
                 continue
             print(f"   (oí: {texto})")
-            palabras = texto.split()
-            for i, palabra in enumerate(palabras):
-                if poderes.limpiar(palabra) in self.palabras:
-                    resto = " ".join(palabras[i + 1:]).strip(" ,.;:!¡¿?")
-                    return resto if len(resto) >= 3 else ""
+            if self._tiene_nombre(texto) is None:
+                continue
+            if len(audio) <= FRECUENCIA * 1.2:                  # solo dijo "Rojo"
+                return ""
+            completo = self.oido.texto(audio)                    # la frase entera, con el oído preciso
+            print(f"   (frase: {completo})")
+            i = self._tiene_nombre(completo)
+            resto = " ".join(completo.split()[(i + 1) if i is not None else 0:]).strip(" ,.;:!¡¿?")
+            return resto if len(resto) >= 3 else ""
 
 
 def pitido(sd, np):
@@ -482,9 +523,11 @@ def conversar(cerebro, voz, texto):
     cambiar(estado="pensando", tu=texto, jarvis="")
     t0 = time.time()
     respuesta = cerebro.responder(texto)
-    print(f"Jarvis ({time.time() - t0:.1f} s):", respuesta)
+    t1 = time.time()
+    print(f"{ASISTENTE} (pensó {t1 - t0:.1f} s):", respuesta)
     cambiar(estado="hablando", jarvis=respuesta)
     voz.decir(respuesta)
+    print(f"   (habló en {time.time() - t1:.1f} s)")
 
 
 PROPIA = "http://127.0.0.1:8765"      # la pantalla de Rojo: la única que puede darle órdenes
@@ -530,6 +573,14 @@ def servir_pantalla(cerebro, voz, boton, candado, abrir=True):
             if self.path == "/apps":
                 # Solo tus apps (jcoronadoccorimanya08-jpg.github.io) pueden mandar su resumen.
                 ok = origen == apps.ORIGEN_APPS and apps.guardar(cuerpo.decode("utf-8", "ignore"))
+                if ok:
+                    try:
+                        nombre_app = apps.NOMBRES.get(json.loads(cuerpo).get("app"), "una app")
+                    except Exception:
+                        nombre_app = "una app"
+                    print(f"   (📱 {nombre_app} le mandó su resumen a {ASISTENTE})")
+                else:
+                    print(f"   (rechacé datos de {origen or 'un origen desconocido'})")
                 self.send_response(204 if ok else 403)
                 self.send_header("Access-Control-Allow-Origin", apps.ORIGEN_APPS)
                 self.send_header("Access-Control-Allow-Private-Network", "true")
@@ -716,7 +767,7 @@ def main():
             nube.modelo(), nube.modelo())
     else:
         MODELO_IA_VISIBLE = MODELO_IA
-    print(f"Cerebro: {MODELO_IA_VISIBLE}   |   Reloj de la laptop: {ver_hora()}   |   Versión 19")
+    print(f"Cerebro: {MODELO_IA_VISIBLE}   |   Reloj de la laptop: {ver_hora()}   |   Versión 20")
 
     if modo.texto:
         poderes.AVISAR = lambda aviso: print(f"\n\a⏰ Jarvis: {aviso}\nTú: ", end="")
@@ -745,6 +796,7 @@ def main():
             cambiar(estado="esperando")
     poderes.AVISAR = avisar
     threading.Thread(target=poderes.vigilar_agenda, daemon=True).start()   # avisos antes de cada evento
+    threading.Thread(target=poderes.renovar_accesos, daemon=True).start()  # sin «¿Ejecutar?» al prender
     oido = Oido()
     activacion = None if modo.voz else Activacion(oido)
     import numpy as np

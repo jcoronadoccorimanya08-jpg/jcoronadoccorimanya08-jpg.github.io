@@ -75,6 +75,7 @@ class Gratis:
                 f"{'reinicia' if reiniciar else 'apaga'} la laptop en {int(minutos) or 1} minutos"),
             "cancelar_apagado": lambda: poderes.ejecutar("cancela el apagado"),
             "cerrar": lambda que: poderes.cerrar(que),
+            "controlar_pc": lambda accion: poderes.controlar_pc(accion),
             "mis_apps": lambda app: __import__("apps").pagos(30) if app == "pagos" else (
                 __import__("apps").resumen(app) if app in __import__("apps").NOMBRES
                 else __import__("apps").resumen_todas()),
@@ -150,3 +151,38 @@ def guardar_clave():
         print("Groq dice:", prueba.responder("Salúdame y dime que ya estás conectado."))
     except Exception as e:
         print(f"No funcionó: {e}")
+
+
+def transcribir(audio_16k, idioma="es", pista=""):
+    """Voz -> texto con Whisper grande en Groq: rápido y preciso. audio_16k: numpy float32 a 16 kHz.
+    Devuelve el texto, o None si no hay clave o falla (entonces se usa el oído de la laptop)."""
+    clave = leer_clave()
+    if not clave:
+        return None
+    import io
+    import uuid
+    import wave
+    import numpy as np
+    pcm = (np.clip(audio_16k, -1, 1) * 32767).astype(np.int16).tobytes()
+    wav = io.BytesIO()
+    with wave.open(wav, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(pcm)
+    limite = uuid.uuid4().hex
+    campos = {"model": "whisper-large-v3-turbo", "language": idioma, "response_format": "json",
+              "temperature": "0", "prompt": pista}
+    cuerpo = b"".join(f"--{limite}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode()
+                      for k, v in campos.items() if v)
+    cuerpo += (f"--{limite}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voz.wav\"\r\n"
+               f"Content-Type: audio/wav\r\n\r\n").encode() + wav.getvalue() + f"\r\n--{limite}--\r\n".encode()
+    pedido = urllib.request.Request(URL + "/audio/transcriptions", data=cuerpo, method="POST", headers={
+        "Authorization": f"Bearer {clave}", "Content-Type": f"multipart/form-data; boundary={limite}",
+        "User-Agent": "jarvis-local"})
+    try:
+        with urllib.request.urlopen(pedido, timeout=15) as r:
+            return (json.loads(r.read()).get("text") or "").strip()
+    except Exception as e:
+        print(f"   (Groq no pudo transcribir: {str(e)[:80]}. Uso el oído de la laptop.)")
+        return None

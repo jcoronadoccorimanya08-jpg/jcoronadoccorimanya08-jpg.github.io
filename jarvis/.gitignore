@@ -7,3 +7,4 @@ config.json
 clave_claude.txt
 clave_groq.txt
 apps.json
+perfil_chrome/

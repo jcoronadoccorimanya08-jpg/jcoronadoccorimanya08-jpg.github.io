@@ -115,6 +115,33 @@ def abrir_url(url, ventana_nueva=False, titulo=None):
         ULTIMO["titulo"] = titulo
 
 
+PERFIL_ROJO = CARPETA / "perfil_chrome"      # Chrome aparte, solo para lo que Rojo abre y cierra (música)
+
+
+def abrir_aparte(url, titulo):
+    """Abre en un Chrome aparte (su propio perfil). Así Rojo lo puede cerrar entero, sin preguntas
+    del tipo «¿Seguro que quieres salir?», y sin tocar tus pestañas de siempre."""
+    chrome = ruta_chrome()
+    if not chrome:
+        return abrir_url(url, ventana_nueva=True, titulo=titulo)
+    subprocess.Popen([chrome, f"--user-data-dir={PERFIL_ROJO}", "--no-first-run", "--no-default-browser-check",
+                      "--autoplay-policy=no-user-gesture-required", "--new-window", url])
+    ULTIMO["titulo"] = titulo
+    ULTIMO["aparte"] = True
+
+
+def cerrar_aparte():
+    """Cierra al 100% el Chrome aparte de Rojo (y nada más)."""
+    if not EN_WINDOWS:
+        return False
+    orden = ("Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | "
+             f"Where-Object {{ $_.CommandLine -like '*{PERFIL_ROJO.name}*' }} | "
+             "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }")
+    subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", orden], capture_output=True)
+    ULTIMO["aparte"] = False
+    return True
+
+
 # ----------------------------------------------------------- ventanas de Windows
 def ventanas():
     """[(id, título)] de las ventanas abiertas."""
@@ -168,6 +195,10 @@ def cerrar(que: str):
             return "Listo, cerré la pestaña."
     else:
         buscado = next((v for k, v in NOMBRES_VENTANA.items() if k in t), que.strip())
+    if ULTIMO.get("aparte") and (buscado in ("YouTube Music", "YouTube") or buscado == ULTIMO["titulo"]):
+        cerrar_aparte()
+        ULTIMO["titulo"] = None
+        return "Listo, cerrado."
     cerradas = 0
     for hwnd, titulo in ventanas():
         if buscado.lower() in titulo.lower() and not es_de_rojo(titulo):
@@ -176,6 +207,30 @@ def cerrar(que: str):
     if ULTIMO["titulo"] == buscado:
         ULTIMO["titulo"] = None
     return "Listo, cerrado." if cerradas else f"No encontré {que.strip() or 'eso'} abierto."
+
+
+ACCIONES_PC = {
+    "minimizar_todo": lambda: tecla_combinada(0x5B, 0x44),          # Windows + D
+    "captura_pantalla": lambda: tecla_combinada(0x5B, 0x2C),        # Windows + ImprPant
+    "bloquear": lambda: subprocess.run(["rundll32.exe", "user32.dll,LockWorkStation"]) and True,
+    "subir_volumen": lambda: tecla("subir", 5),
+    "bajar_volumen": lambda: tecla("bajar", 5),
+    "silenciar": lambda: tecla("silencio"),
+    "pausar_musica": lambda: tecla("pausa"),
+    "siguiente_cancion": lambda: tecla("siguiente"),
+    "cancion_anterior": lambda: tecla("anterior"),
+    "cerrar_lo_ultimo": lambda: cerrar("eso"),
+}
+
+
+def controlar_pc(accion: str):
+    if not EN_WINDOWS:
+        return "Eso solo funciona en Windows."
+    hacer = ACCIONES_PC.get(accion)
+    if not hacer:
+        return f"No sé hacer {accion}. Puedo: {', '.join(ACCIONES_PC)}."
+    resultado = hacer()
+    return resultado if isinstance(resultado, str) else "Listo."
 
 
 def tecla_combinada(*codigos):
@@ -220,11 +275,12 @@ def poner_musica(que: str):
         video = primer_video(que)
     except Exception:
         video = None
+    if ULTIMO.get("aparte"):
+        cerrar_aparte()                                   # una sola música a la vez
     if video:
-        abrir_url(f"https://music.youtube.com/watch?v={video}", ventana_nueva=True, titulo="YouTube Music")
+        abrir_aparte(f"https://music.youtube.com/watch?v={video}", "YouTube Music")
     else:
-        abrir_url("https://music.youtube.com/search?q=" + urllib.parse.quote(que), ventana_nueva=True,
-                  titulo="YouTube Music")
+        abrir_aparte("https://music.youtube.com/search?q=" + urllib.parse.quote(que), "YouTube Music")
     return f"Poniendo {que}."
 
 
@@ -530,7 +586,7 @@ def ejecutar(texto: str):
         return cerrar(m.group(2))
 
     # Escritorio, capturas y carpetas
-    if re.search(r"minimiza todo|muestra(me)? el escritorio|ve al escritorio", t):
+    if re.search(r"\bminimiza|esconde (todo|las ventanas)|muestra(me)? el escritorio|ve al escritorio|quita todo de la pantalla", t):
         return "Listo." if tecla_combinada(0x5B, 0x44) else "Eso solo funciona en Windows."      # Windows + D
     if re.search(r"captura de pantalla|toma (una )?captura|screenshot", t):
         if tecla_combinada(0x5B, 0x2C):                                                         # Windows + ImprPant
@@ -723,10 +779,21 @@ def acceso_inicio(activar: bool):
     if activar:
         orden = (f"Get-ChildItem -LiteralPath '{CARPETA}' -File | Unblock-File; "
                  f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut({destino}); "
-                 f"$s.TargetPath='{CARPETA / 'iniciar_jarvis.bat'}'; $s.WorkingDirectory='{CARPETA}'; "
+                 f"$s.TargetPath=$env:ComSpec; $s.Arguments='/c \"\"{CARPETA / 'iniciar_jarvis.bat'}\"\"'; "
+                 f"$s.WorkingDirectory='{CARPETA}'; "
                  f"$s.IconLocation='{CARPETA / 'jarvis.ico'}'; $s.WindowStyle=7; $s.Save()")
     else:
         orden = f"Remove-Item ({destino}) -ErrorAction SilentlyContinue"
     r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", orden],
                        capture_output=True)
     return r.returncode == 0
+
+
+def renovar_accesos():
+    """Al arrancar: si Rojo ya se enciende con Windows, rehace ese acceso directo con la forma nueva
+    (abre cmd.exe, que es de Windows, y por eso Windows ya no pregunta «Ejecutar»)."""
+    if not EN_WINDOWS:
+        return
+    inicio = Path(os.environ.get("APPDATA", "")) / "Microsoft/Windows/Start Menu/Programs/Startup/Jarvis.lnk"
+    if inicio.exists():
+        acceso_inicio(True)

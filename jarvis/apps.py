@@ -137,16 +137,18 @@ RESUMENES = {"valq": resumen_valq, "bitacora": resumen_bitacora, "billeflash": r
 def resumen(app: str):
     frame, recibido = _hoy(app)
     if not frame:
-        return (f"Todavía no recibí nada de {NOMBRES[app]}. Ábrela una vez en Chrome de la laptop "
-                "y dale permiso para hablar con Rojo.")
+        return (f"Todavía no recibí nada de {NOMBRES[app]}. Ábrela en Chrome de la laptop. Si igual no llega, "
+                "toca el ícono a la izquierda de la dirección, entra a Configuración del sitio y permite "
+                "el acceso a apps y servicios de este dispositivo.")
     return RESUMENES[app](frame) + _hace(recibido)
 
 
 def resumen_todas():
     partes = [resumen(a) for a in NOMBRES if _hoy(a)[0]]
     if not partes:
-        return ("Todavía no recibí nada de tus apps. Ábrelas una vez en Chrome de la laptop, "
-                "con tu código de sincronización, y dales permiso para hablar con Rojo.")
+        return ("Todavía no recibí nada de tus apps. Chrome tiene que darles permiso: abre una app, toca el ícono "
+                "a la izquierda de la dirección, entra a Configuración del sitio y permite el acceso a apps y "
+                "servicios de este dispositivo. Es un solo permiso para las cinco.")
     return " ".join(partes)
 
 
