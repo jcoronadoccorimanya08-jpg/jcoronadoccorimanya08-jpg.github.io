@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="es-BO">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05080d">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="Rojo de bolsillo: tu asistente de voz en el celular.">
+<title>Rojo</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icono-192.png">
+<link rel="apple-touch-icon" href="icono-192.png">
+<style>
+  :root {
+    --fondo: #05080d;
+    --panel: rgba(18, 32, 46, 0.62);
+    --borde: rgba(90, 200, 250, 0.2);
+    --texto: #dbe7f0;
+    --suave: #8a9daf;
+    --color: #4fd1ff;
+    --verde: #3dffa8;
+    --ambar: #ffc94d;
+    --rojo: #ff5d6c;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    background: radial-gradient(ellipse at 50% 22%, #0b1724 0%, var(--fondo) 68%) fixed, var(--fondo);
+    color: var(--texto);
+    font: 16px/1.5 system-ui, "Segoe UI", Roboto, sans-serif;
+    min-height: 100dvh;
+    display: flex; flex-direction: column; align-items: center;
+    padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+             max(18px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    overflow-x: hidden;
+  }
+  body[data-estado="escuchando"] { --color: var(--verde); }
+  body[data-estado="pensando"]   { --color: var(--ambar); }
+  body[data-estado="error"]      { --color: var(--rojo); }
+  .ancho { width: 100%; max-width: 560px; }
+
+  header { display: flex; justify-content: space-between; align-items: center; gap: 12px;
+           font-size: 12px; color: var(--suave); letter-spacing: .1em; text-transform: uppercase; }
+  #reloj { font-variant-numeric: tabular-nums; color: var(--texto); }
+  #conexion { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .nucleo { position: relative; width: min(230px, 60vw); aspect-ratio: 1; margin: 22px 0 12px; border: 0;
+            background: none; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; border-radius: 50%; }
+  .nucleo:focus-visible { outline: 2px solid var(--color); outline-offset: 6px; }
+  .anillo { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--color); opacity: .25;
+            transition: border-color .4s; }
+  .a1 { border-style: dashed; animation: girar 30s linear infinite; }
+  .a2 { inset: 9%; border-width: 3px; border-left-color: transparent; border-right-color: transparent; opacity: .6;
+        animation: girar 8s linear infinite reverse; }
+  .a3 { inset: 20%; border-top-color: transparent; opacity: .45; animation: girar 5s linear infinite; }
+  .centro { position: absolute; inset: 31%; border-radius: 50%;
+            background: radial-gradient(circle, #fff 0%, var(--color) 35%, transparent 72%);
+            box-shadow: 0 0 50px var(--color), 0 0 100px color-mix(in srgb, var(--color) 40%, transparent);
+            transition: background .4s, box-shadow .4s; animation: latir 3s ease-in-out infinite; }
+  body[data-estado="escuchando"] .centro { animation-duration: .9s; }
+  body[data-estado="pensando"] .a2, body[data-estado="pensando"] .a3 { animation-duration: 1.2s; }
+  body[data-estado="hablando"] .centro { animation: hablar .35s ease-in-out infinite alternate; }
+  @keyframes girar { to { transform: rotate(360deg); } }
+  @keyframes latir { 50% { transform: scale(.88); opacity: .8; } }
+  @keyframes hablar { from { transform: scale(.85); } to { transform: scale(1.08); } }
+  @media (prefers-reduced-motion: reduce) { .anillo, .centro { animation: none !important; } }
+
+  #estado { font-size: 14px; letter-spacing: .25em; text-transform: uppercase; color: var(--color);
+            min-height: 1.5em; text-align: center; transition: color .4s; }
+
+  .conversa { display: grid; gap: 10px; margin-top: 16px; }
+  .burbuja { background: var(--panel); border: 1px solid var(--borde); border-radius: 14px; padding: 12px 16px;
+             min-height: 52px; overflow-wrap: anywhere; }
+  .burbuja b { display: block; font-size: 11px; letter-spacing: .15em; text-transform: uppercase; color: var(--suave);
+               margin-bottom: 2px; font-weight: 600; }
+  #rojo { font-size: 18px; }
+  .acciones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .acciones:empty { display: none; }
+
+  a.boton, button { display: inline-flex; align-items: center; justify-content: center; min-height: 48px;
+                    padding: 0 18px; border-radius: 12px; border: 1px solid var(--color); background: transparent;
+                    color: var(--color); font: inherit; font-size: 15px; text-decoration: none; cursor: pointer; }
+  a.boton:active, button:active { background: color-mix(in srgb, var(--color) 18%, transparent); }
+
+  form { display: flex; gap: 8px; margin-top: 12px; }
+  input[type="text"], input[type="url"], select {
+    flex: 1; min-width: 0; min-height: 48px; background: var(--panel); border: 1px solid var(--borde);
+    color: var(--texto); border-radius: 12px; padding: 0 14px; font: inherit; font-size: 16px; outline: none; }
+  input:focus, select:focus { border-color: var(--color); }
+
+  .atajos { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .atajos button { min-height: 44px; padding: 0 14px; font-size: 14px; border-radius: 999px; color: var(--texto);
+                   border-color: var(--borde); background: var(--panel); }
+
+  .tarjeta { margin-top: 16px; background: var(--panel); border: 1px solid var(--borde); border-radius: 14px;
+             padding: 14px 16px; }
+  .tarjeta h2 { font-size: 11px; letter-spacing: .15em; text-transform: uppercase; color: var(--suave);
+                font-weight: 600; margin-bottom: 6px; display: flex; justify-content: space-between; gap: 8px; }
+  .tarjeta h2 button { min-height: 32px; padding: 0 10px; font-size: 11px; border-color: var(--borde);
+                       color: var(--suave); letter-spacing: .1em; }
+  #hoy-lista { list-style: none; padding: 0; display: grid; gap: 6px; }
+  #hoy-lista li { display: flex; gap: 12px; }
+  #hoy-lista .h { color: var(--color); min-width: 4.6em; font-variant-numeric: tabular-nums; }
+  .vacio { color: var(--suave); }
+  .tarjeta p + p, .tarjeta ol { margin-top: 8px; }
+  .tarjeta ol { padding-left: 20px; }
+  .oculto { display: none !important; }
+
+  details { margin-top: 16px; color: var(--suave); }
+  summary { cursor: pointer; min-height: 48px; display: flex; align-items: center; font-size: 14px; }
+  .ajuste { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0 14px; font-size: 14px; }
+  .ajuste label { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+  .ajuste input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--color); }
+  .pie { font-size: 12px; color: var(--suave); margin-top: 6px; }
+
+  #aviso { position: fixed; left: 16px; right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); margin: 0 auto;
+           max-width: 528px; background: #11202d; border: 1px solid var(--borde); border-radius: 12px;
+           padding: 12px 16px; font-size: 14px; box-shadow: 0 8px 30px rgba(0, 0, 0, .5); }
+</style>
+</head>
+<body data-estado="esperando">
+  <header class="ancho">
+    <span id="conexion">Rojo de bolsillo</span>
+    <span id="reloj">--:--</span>
+  </header>
+
+  <button class="nucleo" id="nucleo" type="button" aria-label="Toca para hablar con Rojo">
+    <span class="anillo a1"></span><span class="anillo a2"></span><span class="anillo a3"></span><span class="centro"></span>
+  </button>
+  <div id="estado" aria-live="polite">Toca para hablar</div>
+
+  <section class="conversa ancho" aria-live="polite">
+    <div class="burbuja"><b>Tú</b><span id="tu">Toca el círculo y dime, por ejemplo: «¿qué tengo hoy?»</span></div>
+    <div class="burbuja"><b id="nombre-rojo">Rojo</b><span id="rojo">…</span><div class="acciones" id="acciones"></div></div>
+  </section>
+
+  <form id="form" class="ancho">
+    <input type="text" id="pregunta" placeholder="O escríbeme aquí…" autocomplete="off" enterkeyhint="send"
+           aria-label="Escríbele a Rojo">
+    <button type="submit">Enviar</button>
+  </form>
+
+  <div class="atajos ancho" id="atajos">
+    <button type="button">¿Qué tengo hoy?</button>
+    <button type="button">¿Tengo correos nuevos?</button>
+    <button type="button">¿Cómo está el clima?</button>
+    <button type="button">Pon música para estudiar</button>
+  </div>
+
+  <section class="tarjeta ancho oculto" id="conectar">
+    <h2>Conéctame con tu laptop</h2>
+    <p>Así uso tu agenda, tu Gmail y mi cerebro (Groq), igual que en la laptop.</p>
+    <ol>
+      <li>En la laptop, dile a Rojo: <b>«Rojo, conecta mi celular»</b> (o abre <b>jarvis.bat</b>, opción 16).</li>
+      <li>Abre la <b>cámara</b> de este celular, apunta al código que sale en la laptop y toca el enlace.</li>
+      <li>Luego, en Chrome: menú ⋮ → <b>Agregar a la pantalla principal</b>.</li>
+    </ol>
+    <p class="vacio">Sin conectar, igual te digo la hora y el clima, abro tus apps, pongo música y te dejo mensajes de WhatsApp.</p>
+  </section>
+
+  <section class="tarjeta ancho oculto" id="hoy">
+    <h2><span id="hoy-titulo">Hoy</span><button type="button" id="hoy-recargar">Actualizar</button></h2>
+    <ul id="hoy-lista"></ul>
+  </section>
+
+  <button type="button" id="instalar" class="oculto" style="margin-top:16px">Instalar Rojo en este celular</button>
+
+  <details class="ancho" id="ajustes">
+    <summary>Ajustes</summary>
+    <div class="ajuste"><label>Voz <select id="voz" aria-label="Voz de Rojo"></select></label></div>
+    <div class="ajuste"><label><input type="checkbox" id="hablar-en-voz-alta"> Responder en voz alta</label></div>
+    <div class="ajuste"><label><input type="checkbox" id="seguir"> Seguir escuchando después de responder</label></div>
+    <div class="ajuste">
+      <label for="enlace">¿No pudiste escanear el código? Pega aquí el enlace que te da la laptop:</label>
+      <form id="form-enlace" style="width:100%;margin:0">
+        <input type="url" id="enlace" placeholder="https://…/rojo-movil/#c=…" autocomplete="off">
+        <button type="submit">Conectar</button>
+      </form>
+    </div>
+    <div class="ajuste"><button type="button" id="desconectar">Desconectar este celular</button></div>
+    <p class="pie">Rojo de bolsillo <span id="version"></span>. Lo que dices pasa por el dictado de Chrome y por tu puente
+      de Google (en tu cuenta) hasta Groq. En este celular solo se guarda la conexión con tu puente, tu nombre, tu
+      ciudad, tus ajustes y lo que le pidas recordar.</p>
+  </details>
+
+  <div id="aviso" class="oculto" role="status"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
