@@ -111,6 +111,17 @@ DEFINICIONES = [
 ]
 
 
+def respuesta_directa(texto: str):
+    """La hora y la fecha se contestan con el reloj de la laptop: la IA a veces las inventa."""
+    t = texto.lower().replace("¿", "").replace("?", "").replace("é", "e").replace("í", "i")
+    ahora = datetime.datetime.now()
+    if "que hora" in t or "hora es" in t or "dime la hora" in t:
+        return f"Son las {ahora:%H:%M}."
+    if "que dia" in t or "que fecha" in t or "fecha de hoy" in t:
+        return f"Hoy es {ver_hora().rsplit(',', 1)[0]}."
+    return None
+
+
 # ----------------------------------------------------------------- cerebro
 class Cerebro:
     def __init__(self):
@@ -126,6 +137,11 @@ class Cerebro:
             f"Lo que recuerdas del usuario:\n{recuerdos}")}
 
     def responder(self, texto: str) -> str:
+        directa = respuesta_directa(texto)
+        if directa:                                     # hora y fecha: sin pasar por la IA
+            self.historial += [{"role": "user", "content": texto},
+                               {"role": "assistant", "content": directa}]
+            return directa
         self.historial.append({"role": "user", "content": texto})
         self.historial = self.historial[-20:]          # memoria corta: últimos 20 mensajes
         for _ in range(5):                              # hasta 5 rondas de herramientas
@@ -268,7 +284,7 @@ def main():
         if not elegido:
             sys.exit(f"No hay ningún cerebro descargado. Corre:  ollama pull {MODELO_IA}")
         MODELO_IA = elegido
-    print(f"Cerebro: {MODELO_IA}")
+    print(f"Cerebro: {MODELO_IA}   |   Reloj de la laptop: {ver_hora()}   |   Versión 4")
 
     if modo.texto:
         print("Jarvis listo (modo texto). Escribe 'salir' para terminar.")
