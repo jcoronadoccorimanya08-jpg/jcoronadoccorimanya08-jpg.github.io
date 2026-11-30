@@ -29,7 +29,7 @@ import poderes
 
 # ----------------------------------------------------------------- ajustes
 CARPETA = Path(__file__).parent
-MODELO_IA = "qwen2.5:7b"          # cámbialo por "llama3.2:3b" si tu laptop va lenta
+MODELO_IA = poderes.config().get("modelo_local", "qwen3:8b")          # cámbialo por "llama3.2:3b" si tu laptop va lenta
 MODELO_OIDO = poderes.config().get("oido", "small")   # "medium" entiende mejor pero es más lento
 VOZ = "es_MX-ald-medium"          # voz de hombre. Otras: "es_ES-davefx-medium" (España, hombre)
 VELOCIDAD_VOZ = 0.85              # menos = habla más rápido (1.0 = normal)
@@ -252,8 +252,10 @@ class Cerebro:
         self.historial.append({"role": "user", "content": texto})
         self.historial = self.historial[-20:]          # memoria corta: últimos 20 mensajes
         for _ in range(5):                              # hasta 5 rondas de herramientas
+            extra = {"think": False} if MODELO_IA.startswith("qwen3") else {}   # sin "pensar": responde rápido
             r = self.ollama.chat(model=MODELO_IA, messages=[self.sistema(), *self.historial],
-                                 tools=DEFINICIONES, keep_alive="30m")
+                                 tools=DEFINICIONES, keep_alive="30m",
+                                 options={"temperature": 0.4, "num_ctx": 8192}, **extra)
             msg = r.message
             self.historial.append(msg)
             if not msg.tool_calls:
@@ -623,7 +625,7 @@ def main():
     else:
         sys.exit("No encuentro Ollama. Ábrelo (la llamita junto a la hora) y vuelve a intentar.")
     if MODELO_IA not in instalados:
-        preferidos = ["qwen2.5:7b", "qwen2.5:3b", "llama3.2:3b", "qwen2.5:1.5b"]
+        preferidos = ["qwen3:8b", "qwen2.5:7b", "qwen3:4b", "qwen2.5:3b", "llama3.2:3b", "qwen2.5:1.5b"]
         elegido = next((m for m in preferidos if m in instalados), instalados[0] if instalados else None)
         if not elegido:
             sys.exit(f"No hay ningún cerebro descargado. Corre:  ollama pull {MODELO_IA}")
