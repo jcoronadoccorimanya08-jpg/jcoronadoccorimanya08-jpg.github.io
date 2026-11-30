@@ -20,7 +20,8 @@ echo  6. Elegir la voz de Jarvis
 echo  7. Conectar Google Calendar
 echo  8. Crear el icono de Jarvis en el escritorio
 echo  9. Tu nombre, tu ciudad y encender Jarvis con la laptop
-echo 10. Conectar Claude (cerebro mas inteligente, en la nube)
+echo 10. Conectar Claude (cerebro de pago, el mas inteligente)
+echo 11. Conectar Groq (cerebro inteligente GRATIS)
 echo.
 set /p op=Elige un numero: 
 if "%op%"=="1" python jarvis.py --texto
@@ -33,4 +34,5 @@ if "%op%"=="7" python jarvis.py --calendario
 if "%op%"=="8" call crear_icono.bat
 if "%op%"=="9" python jarvis.py --inicio
 if "%op%"=="10" python jarvis.py --claude
+if "%op%"=="11" python jarvis.py --groq
 pause

@@ -81,3 +81,9 @@ Las órdenes conocidas (hora, música, volumen…) se siguen haciendo en la lapt
 lo piensa Claude, que también puede buscar en internet. Con Claude conectado, lo que le dices y tus
 recuerdos viajan a Anthropic. Si no hay internet, Jarvis vuelve solo a Ollama. La clave queda en
 `clave_claude.txt`, que no se sube a GitHub.
+
+## Cerebro gratis: Groq (versión 12, `gratis.py`)
+
+Opción 11 de `jarvis.bat`. Clave gratis de console.groq.com (sin tarjeta). Modelos abiertos grandes, con
+límite de pedidos por minuto y por día; al pasarse, Jarvis vuelve a Ollama. Con Groq conectado, lo que le
+dices y tus recuerdos viajan a Groq. Si hay clave de Claude, se usa Claude primero.

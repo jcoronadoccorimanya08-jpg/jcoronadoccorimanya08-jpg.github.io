@@ -193,6 +193,9 @@ class Cerebro:
                 self.nube = nube.Nube(PERSONALIDAD, leer_memoria, recordar, olvidar)
             except Exception as e:
                 print(f"No pude conectar a Claude ({e}). Uso el cerebro local.")
+        import gratis
+        if not self.nube and gratis.leer_clave():
+            self.nube = gratis.Gratis(PERSONALIDAD, leer_memoria, recordar, olvidar)
 
     def sistema(self):
         recuerdos = "\n".join(f"- ({m['fecha']}) {m['dato']}" for m in leer_memoria()) or "(nada todavía)"
@@ -220,7 +223,8 @@ class Cerebro:
             try:
                 return self.nube.responder(texto)
             except Exception as e:
-                print(f"   (Claude no respondió: {str(e)[:100]}. Uso el cerebro local.)")
+                limite = " (se acabó el límite gratis por ahora)" if "429" in str(e) else ""
+                print(f"   (La nube no respondió{limite}: {str(e)[:100]}. Uso el cerebro local.)")
                 self.nube.mensajes = []
         tema = tema_de_noticias(texto)
         if tema:
@@ -588,6 +592,7 @@ def main():
     p.add_argument("--calendario", action="store_true", help="conectar Google Calendar")
     p.add_argument("--inicio", action="store_true", help="nombre, ciudad y encender con Windows")
     p.add_argument("--claude", action="store_true", help="conectar Claude como cerebro en la nube")
+    p.add_argument("--groq", action="store_true", help="conectar Groq, cerebro gratis en la nube")
     modo = p.parse_args()
 
     if modo.clave:
@@ -601,6 +606,9 @@ def main():
     if modo.claude:
         import nube
         return nube.guardar_clave()
+    if modo.groq:
+        import gratis
+        return gratis.guardar_clave()
 
     global MODELO_IA
     cerebro = Cerebro()
@@ -620,13 +628,16 @@ def main():
         if not elegido:
             sys.exit(f"No hay ningún cerebro descargado. Corre:  ollama pull {MODELO_IA}")
         MODELO_IA = elegido
-    if cerebro.nube:
+    import gratis
+    if isinstance(cerebro.nube, gratis.Gratis):
+        MODELO_IA_VISIBLE = f"Groq {gratis.modelo().split('/')[-1]}"
+    elif cerebro.nube:
         import nube
         MODELO_IA_VISIBLE = {"claude-opus-5-5": "Claude Opus 5.5", "claude-haiku-5-5": "Claude Haiku 5.5"}.get(
             nube.modelo(), nube.modelo())
     else:
         MODELO_IA_VISIBLE = MODELO_IA
-    print(f"Cerebro: {MODELO_IA_VISIBLE}   |   Reloj de la laptop: {ver_hora()}   |   Versión 11")
+    print(f"Cerebro: {MODELO_IA_VISIBLE}   |   Reloj de la laptop: {ver_hora()}   |   Versión 12")
 
     if modo.texto:
         poderes.AVISAR = lambda aviso: print(f"\n\a⏰ Jarvis: {aviso}\nTú: ", end="")

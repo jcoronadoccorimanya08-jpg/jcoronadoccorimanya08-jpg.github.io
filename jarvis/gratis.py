@@ -1,0 +1,146 @@
+"""
+Cerebro en la nube GRATIS: Groq (console.groq.com, sin tarjeta).
+
+Groq corre modelos abiertos grandes (mucho más listos que los que caben en la
+laptop) y su plan gratis tiene un límite de pedidos por minuto y por día. Si se
+pasa el límite o no hay internet, Jarvis vuelve solo a Ollama.
+
+Se activa si existe clave_groq.txt (jarvis.bat, opción 11). Con él, lo que le
+dices a Jarvis y tus recuerdos viajan a Groq.
+"""
+
+import datetime
+import json
+import urllib.request
+from pathlib import Path
+
+import nube
+import poderes
+
+CARPETA = Path(__file__).parent
+ARCHIVO_CLAVE = CARPETA / "clave_groq.txt"        # privado: no se sube a GitHub
+URL = "https://api.groq.com/openai/v1"
+PREFERIDOS = ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "llama-3.1-8b-instant"]
+MAX_MENSAJES = 30
+
+# Las mismas herramientas que Claude, más una para buscar en internet.
+HERRAMIENTAS = [{"type": "function", "function": {
+    "name": h["name"], "description": h["description"], "parameters": h["input_schema"]}}
+    for h in nube.HERRAMIENTAS if "input_schema" in h]
+HERRAMIENTAS.append({"type": "function", "function": {
+    "name": "buscar_en_internet",
+    "description": "Busca en internet datos actuales: noticias, precios, resultados, horarios.",
+    "parameters": {"type": "object", "properties": {"consulta": {"type": "string"}}, "required": ["consulta"]}}})
+
+
+def leer_clave():
+    try:
+        return ARCHIVO_CLAVE.read_text(encoding="utf-8").strip() or None
+    except FileNotFoundError:
+        return None
+
+
+def modelo():
+    return poderes.config().get("modelo_groq", PREFERIDOS[0])
+
+
+def pedir(ruta, cuerpo=None, clave=None):
+    pedido = urllib.request.Request(
+        URL + ruta, data=json.dumps(cuerpo).encode() if cuerpo is not None else None,
+        method="POST" if cuerpo is not None else "GET",
+        headers={"Authorization": f"Bearer {clave or leer_clave()}", "Content-Type": "application/json",
+                 "User-Agent": "jarvis-local"})
+    with urllib.request.urlopen(pedido, timeout=40) as r:
+        return json.loads(r.read())
+
+
+class Gratis:
+    def __init__(self, personalidad, leer_memoria, recordar, olvidar):
+        self.personalidad = personalidad
+        self.leer_memoria = leer_memoria
+        self.acciones = {
+            "poner_musica": lambda que: poderes.poner_musica(que),
+            "controlar_musica": lambda accion: "Listo." if poderes.tecla(accion) else "Solo funciona en Windows.",
+            "volumen": lambda accion: "Listo." if poderes.tecla(accion, 1 if accion == "silencio" else 5)
+                                      else "Solo funciona en Windows.",
+            "abrir": lambda que: poderes.abrir(poderes.limpiar(que)) or f"No encontré {que} en la laptop.",
+            "agenda": lambda dia: poderes.leer_agenda(poderes.limpiar(dia)),
+            "clima": lambda ciudad: poderes.clima(ciudad),
+            "recordatorio": lambda minutos, que: poderes.recordar_en(float(minutos), que),
+            "recordar": lambda dato: recordar(dato),
+            "olvidar": lambda dato: olvidar(dato),
+            "apagar_laptop": lambda minutos, reiniciar=False: poderes.ejecutar(
+                f"{'reinicia' if reiniciar else 'apaga'} la laptop en {int(minutos) or 1} minutos"),
+            "cancelar_apagado": lambda: poderes.ejecutar("cancela el apagado"),
+            "buscar_en_internet": lambda consulta: "\n".join(poderes.buscar_web(consulta)) or "Sin resultados.",
+        }
+        self.mensajes = []
+
+    def _sistema(self):
+        quien = poderes.nombre() or "el usuario"
+        recuerdos = "\n".join(f"- ({m['fecha']}) {m['dato']}" for m in self.leer_memoria()) or "(nada todavía)"
+        dias = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+        ahora = datetime.datetime.now()
+        return {"role": "system", "content": (
+            f"{self.personalidad}\n\nLe hablas a {quien}, que vive en {poderes.ciudad()}. "
+            f"Ahora es {dias[ahora.weekday()]} {ahora:%d/%m/%Y %H:%M}. "
+            "Usa tus herramientas para controlar la laptop, la música y la agenda, y busca en internet "
+            "antes de responder sobre noticias, precios o cualquier dato actual. No inventes datos.\n\n"
+            f"Lo que recuerdas del usuario:\n{recuerdos}")}
+
+    def responder(self, texto: str) -> str:
+        if len(self.mensajes) > MAX_MENSAJES:
+            self.mensajes = []
+        self.mensajes.append({"role": "user", "content": texto})
+        for _ in range(6):
+            r = pedir("/chat/completions", {"model": modelo(), "messages": [self._sistema(), *self.mensajes],
+                                            "tools": HERRAMIENTAS, "max_tokens": 1024})
+            msg = r["choices"][0]["message"]
+            llamadas = msg.get("tool_calls") or []
+            guardado = {"role": "assistant", "content": msg.get("content") or ""}
+            if llamadas:
+                guardado["tool_calls"] = llamadas
+            self.mensajes.append(guardado)
+            if not llamadas:
+                return (msg.get("content") or "").strip()
+            for ll in llamadas:
+                nombre = ll["function"]["name"]
+                try:
+                    args = json.loads(ll["function"].get("arguments") or "{}")
+                    salida = str(self.acciones[nombre](**args))
+                except Exception as e:
+                    salida = f"Error: {e}"
+                print(f"   [groq -> {nombre} -> {salida[:80]}]")
+                self.mensajes.append({"role": "tool", "tool_call_id": ll["id"], "content": salida})
+        return "Me enredé. ¿Me lo pides de otra forma?"
+
+
+def guardar_clave():
+    print("Conectar Groq: un cerebro mucho más listo, GRATIS (con límite diario).")
+    print("  1. Entra a console.groq.com y crea tu cuenta (con tu Gmail, sin tarjeta).")
+    print("  2. A la izquierda: API Keys > Create API Key. Cópiala.")
+    print("  La clave se guarda solo en esta carpeta. Déjala vacía para desconectar Groq.\n")
+    clave = input("Clave de Groq: ").strip()
+    if not clave:
+        if ARCHIVO_CLAVE.exists():
+            ARCHIVO_CLAVE.unlink()
+        print("Groq desconectado.")
+        return
+    try:
+        disponibles = {m["id"] for m in pedir("/models", clave=clave).get("data", [])}
+    except Exception as e:
+        print(f"La clave no funcionó: {e}")
+        return
+    elegido = next((m for m in PREFERIDOS if m in disponibles), None)
+    if not elegido:
+        print("No encontré ninguno de los modelos que conozco. Modelos disponibles:")
+        print(", ".join(sorted(disponibles)))
+        return
+    ARCHIVO_CLAVE.write_text(clave, encoding="utf-8")
+    poderes.guardar_config(modelo_groq=elegido)
+    print(f"Conectado. Modelo: {elegido}. Probando...")
+    try:
+        prueba = Gratis("Eres Jarvis. Responde en una frase, en español.", lambda: [], str, str)
+        print("Groq dice:", prueba.responder("Salúdame y dime que ya estás conectado."))
+    except Exception as e:
+        print(f"No funcionó: {e}")

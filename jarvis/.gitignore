@@ -5,3 +5,4 @@ __pycache__/
 clave_elevenlabs.txt
 config.json
 clave_claude.txt
+clave_groq.txt
