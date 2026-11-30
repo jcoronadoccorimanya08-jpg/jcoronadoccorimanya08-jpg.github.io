@@ -18,6 +18,7 @@ echo  4. Modo Jarvis con pantalla (recomendado)
 echo  5. Poner o quitar la clave de ElevenLabs
 echo  6. Elegir la voz de Jarvis
 echo  7. Conectar Google Calendar
+echo  8. Crear el icono de Jarvis en el escritorio
 echo.
 set /p op=Elige un numero: 
 if "%op%"=="1" python jarvis.py --texto
@@ -27,4 +28,5 @@ if "%op%"=="4" python jarvis.py --pantalla
 if "%op%"=="5" python jarvis.py --clave
 if "%op%"=="6" python jarvis.py --voces
 if "%op%"=="7" python jarvis.py --calendario
+if "%op%"=="8" call crear_icono.bat
 pause

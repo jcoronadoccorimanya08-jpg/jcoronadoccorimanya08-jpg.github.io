@@ -446,6 +446,9 @@ def servir_pantalla(cerebro, voz, boton, candado):
             datos = json.loads(self.rfile.read(largo) or b"{}")
             if self.path == "/hablar":
                 boton.set()
+            elif self.path == "/apagar":
+                cambiar(estado="apagado", jarvis="Hasta luego. Aquí estaré.")
+                threading.Timer(0.8, lambda: os._exit(0)).start()
             elif self.path == "/preguntar" and datos.get("texto", "").strip():
                 def tarea():
                     with candado:
@@ -456,7 +459,24 @@ def servir_pantalla(cerebro, voz, boton, candado):
 
     servidor = ThreadingHTTPServer(("127.0.0.1", 8765), Manejador)   # solo tu laptop la ve
     threading.Thread(target=servidor.serve_forever, daemon=True).start()
-    webbrowser.open("http://127.0.0.1:8765")
+    abrir_ventana("http://127.0.0.1:8765")
+
+
+def abrir_ventana(url):
+    """Abre la pantalla como app (sin barra de Chrome). Si no hay Chrome ni Edge, en el navegador."""
+    import subprocess
+    if os.name == "nt":
+        rutas = [os.path.expandvars(r) for r in (
+            r"%ProgramFiles%\Google\Chrome\Application\chrome.exe",
+            r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe",
+            r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe",
+            r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe",
+            r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe")]
+        for ruta in rutas:
+            if os.path.exists(ruta):
+                subprocess.Popen([ruta, f"--app={url}", "--window-size=560,900"])
+                return
+    webbrowser.open(url)
 
 
 # ----------------------------------------------------------------- arranque
@@ -544,7 +564,7 @@ def main():
         if not elegido:
             sys.exit(f"No hay ningún cerebro descargado. Corre:  ollama pull {MODELO_IA}")
         MODELO_IA = elegido
-    print(f"Cerebro: {MODELO_IA}   |   Reloj de la laptop: {ver_hora()}   |   Versión 8")
+    print(f"Cerebro: {MODELO_IA}   |   Reloj de la laptop: {ver_hora()}   |   Versión 9")
 
     if modo.texto:
         poderes.AVISAR = lambda aviso: print(f"\n\a⏰ Jarvis: {aviso}\nTú: ", end="")
