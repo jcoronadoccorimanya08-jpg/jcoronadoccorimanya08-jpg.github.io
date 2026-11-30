@@ -362,6 +362,11 @@ def actualizador_todo_o_nada_y_sin_tocar_lo_tuyo():
     assert (carpeta / "config.json").read_text() == '{"mio": true}'             # lo tuyo no se toca
     assert (carpeta / "VERSION").read_text() == "22"
     assert not actualizar.actualizar()                                         # ya está al día
+    remoto.update(VERSION=b"23", ARCHIVOS=b"otro.bat\n", **{"otro.bat": b"bat que no existia"})
+    assert actualizar.actualizar()
+    assert (carpeta / "otro.bat").read_text() == "bat que no existia"          # un .bat nuevo va directo
+    remoto["VERSION"] = b"22"
+    (carpeta / "VERSION").write_text("22")
     remoto.update(VERSION=b"23", ARCHIVOS=b"jarvis.py\nnoexiste.py\n")
     (carpeta / "jarvis.py").write_text("intacto")
     assert not actualizar.actualizar()                                         # falla uno: no cambia nada

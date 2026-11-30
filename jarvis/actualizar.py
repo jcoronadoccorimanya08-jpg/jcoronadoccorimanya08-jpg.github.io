@@ -65,7 +65,7 @@ def actualizar():
         destino = CARPETA / nombre
         if destino.exists() and destino.read_bytes() == contenido:
             continue
-        if nombre.endswith(".bat"):
+        if nombre.endswith(".bat") and destino.exists():
             # Un .bat no se puede cambiar mientras corre: queda listo y se cambia solo la próxima vez que se abre.
             (CARPETA / (nombre + ".nuevo")).write_bytes(contenido)
             continue

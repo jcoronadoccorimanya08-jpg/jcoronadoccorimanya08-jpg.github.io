@@ -168,7 +168,8 @@ def ventanas():
 def es_de_rojo(titulo: str):
     """La pantalla de Rojo y su ventana negra no se cierran nunca por voz."""
     asistente = config().get("asistente", "Rojo")
-    return titulo.strip() == asistente or titulo.startswith("Jarvis (no cierres") or "127.0.0.1:8765" in titulo
+    return (titulo.strip() == asistente or titulo.startswith(("Jarvis (no cierres", "Rojo (no cierres"))
+            or "127.0.0.1:8765" in titulo)
 
 
 NOMBRES_VENTANA = {"musica": "YouTube Music", "youtube music": "YouTube Music", "youtube": "YouTube",
@@ -797,3 +798,9 @@ def renovar_accesos():
     inicio = Path(os.environ.get("APPDATA", "")) / "Microsoft/Windows/Start Menu/Programs/Startup/Jarvis.lnk"
     if inicio.exists():
         acceso_inicio(True)
+    # El ícono del escritorio, igual (solo si ya existe).
+    escritorio = "[Environment]::GetFolderPath('Desktop')+'\\Jarvis.lnk'"
+    orden = (f"$d={escritorio}; if (Test-Path $d) {{ $s=(New-Object -ComObject WScript.Shell).CreateShortcut($d); "
+             f"$s.TargetPath=$env:ComSpec; $s.Arguments='/c \"\"{CARPETA / 'iniciar_jarvis.bat'}\"\"'; "
+             f"$s.WorkingDirectory='{CARPETA}'; $s.IconLocation='{CARPETA / 'jarvis.ico'}'; $s.WindowStyle=7; $s.Save() }}")
+    subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", orden], capture_output=True)

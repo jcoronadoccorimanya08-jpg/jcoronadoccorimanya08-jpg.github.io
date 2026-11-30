@@ -6,7 +6,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-ChildItem -LiteralPa
 rem Que Windows no baje la musica cuando Rojo usa el microfono (Sonido > Comunicaciones > No hacer nada)
 reg add "HKCU\Software\Microsoft\Multimedia\Audio" /v UserDuckingPreference /t REG_DWORD /d 3 /f >nul 2>nul
 set "PATH=%PATH%;%LOCALAPPDATA%\Programs\Ollama;%LOCALAPPDATA%\Programs\Python\Launcher"
-title Jarvis (no cierres esta ventana: minimizala)
+title Rojo (no cierres esta ventana: minimizala)
 if not exist .venv (
   echo Primero abre instalar.bat
   pause & exit /b 1
