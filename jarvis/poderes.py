@@ -184,7 +184,7 @@ def leer_agenda(t: str):
         return "Todavía no conectas tu Google Calendar. Ábrelo desde jarvis punto bat, opción 7."
     if not eventos:
         return f"No tienes nada en tu calendario para {cual}. Día libre."
-    partes = [f"a las {h}, {n}" if h != "todo el día" else f"todo el día, {n}" for h, n in eventos]
+    partes = [f"a las {hora_hablada(h)}, {n}" if h != "todo el día" else f"todo el día, {n}" for h, n in eventos]
     return f"Para {cual} tienes {len(eventos)}: " + "; ".join(partes) + "."
 
 
@@ -196,6 +196,14 @@ CLIMA = {0: "despejado", 1: "casi despejado", 2: "parcialmente nublado", 3: "nub
          95: "con tormenta", 96: "con tormenta y granizo", 99: "con tormenta y granizo"}
 
 
+def hora_hablada(hhmm: str) -> str:
+    """'18:45' -> '6:45 de la tarde'; '07:00' -> '7 de la mañana'."""
+    h, m = (int(x) for x in hhmm.split(":"))
+    parte = "de la mañana" if h < 12 else "de la tarde" if h < 19 else "de la noche"
+    h12 = h % 12 or 12
+    return f"{h12}{':' + f'{m:02d}' if m else ''} {parte}"
+
+
 def clima(lugar: str):
     geo = json.loads(leer_url("https://geocoding-api.open-meteo.com/v1/search?count=1&language=es&name="
                               + urllib.parse.quote(lugar)))
@@ -203,16 +211,38 @@ def clima(lugar: str):
         return f"No encontré la ciudad {lugar}."
     g = geo["results"][0]
     datos = json.loads(leer_url(
-        "https://api.open-meteo.com/v1/forecast?timezone=auto&forecast_days=1"
+        "https://api.open-meteo.com/v1/forecast?timezone=auto&forecast_days=2"
         f"&latitude={g['latitude']}&longitude={g['longitude']}"
-        "&current=temperature_2m,weather_code"
-        "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max"))
-    ahora, dia = datos["current"], datos["daily"]
-    cielo = CLIMA.get(ahora["weather_code"], "variable")
-    lluvia = dia["precipitation_probability_max"][0]
-    return (f"En {g['name']} hay {round(ahora['temperature_2m'])} grados, {cielo}. "
-            f"Hoy entre {round(dia['temperature_2m_min'][0])} y {round(dia['temperature_2m_max'][0])} grados, "
-            f"con {lluvia} por ciento de probabilidad de lluvia.")
+        "&current=temperature_2m,apparent_temperature,precipitation,weather_code,cloud_cover"
+        "&hourly=precipitation_probability,precipitation"
+        "&daily=temperature_2m_max,temperature_2m_min"))
+    ahora, dia, horas = datos["current"], datos["daily"], datos["hourly"]
+    temp = round(ahora["temperature_2m"])
+
+    # Lo que pasa AHORA: solo decimos lluvia si de verdad está cayendo.
+    if ahora.get("precipitation", 0) >= 0.2:
+        cielo = CLIMA.get(ahora["weather_code"], "con lluvia")
+        if "lluvi" not in cielo and "llovizna" not in cielo and "chubasco" not in cielo and "tormenta" not in cielo:
+            cielo = "con lluvia"
+    else:
+        nubes = ahora.get("cloud_cover", 50)
+        cielo = ("despejado" if nubes < 20 else "parcialmente nublado" if nubes < 60 else "nublado") + ", sin lluvia"
+
+    # Las próximas 12 horas: ¿a qué hora podría llover?
+    hora_actual = ahora["time"][:13]
+    proximas = [(t, p) for t, p in zip(horas["time"], horas["precipitation_probability"]) if t[:13] > hora_actual][:12]
+    lluviosa = next(((t, p) for t, p in proximas if (p or 0) >= 50), None)
+    if lluviosa:
+        pronostico = f"Podría llover desde las {hora_hablada(lluviosa[0][11:16])}, con {lluviosa[1]} por ciento de probabilidad."
+    else:
+        maxima = max((p or 0 for _, p in proximas), default=0)
+        pronostico = ("No se espera lluvia en las próximas horas." if maxima < 30
+                      else f"Hay poca probabilidad de lluvia, como máximo {maxima} por ciento.")
+    sensacion = round(ahora.get("apparent_temperature", temp))
+    extra = f", con sensación de {sensacion}" if abs(sensacion - temp) >= 3 else ""
+    return (f"En {g['name']} hay {temp} grados{extra}, {cielo}. "
+            f"Hoy entre {round(dia['temperature_2m_min'][0])} y {round(dia['temperature_2m_max'][0])} grados. "
+            f"{pronostico}")
 
 
 # ----------------------------------------------------------------- recordatorios
@@ -425,7 +455,7 @@ def saludo():
     ahora = datetime.datetime.now()
     momento = "Buenos días" if ahora.hour < 12 else "Buenas tardes" if ahora.hour < 19 else "Buenas noches"
     quien = f", {nombre()}" if nombre() else ""
-    partes = [f"{momento}{quien}. Son las {ahora:%H:%M}."]
+    partes = [f"{momento}{quien}. Son las {hora_hablada(f'{ahora:%H:%M}')}."]
     try:
         partes.append(clima(ciudad()))
     except Exception:
@@ -435,7 +465,7 @@ def saludo():
         if eventos is not None:
             futuros = [(h, n) for h, n in eventos if h == "todo el día" or h >= f"{ahora:%H:%M}"]
             if futuros:
-                lista = "; ".join(f"a las {h}, {n}" if h != "todo el día" else n for h, n in futuros[:3])
+                lista = "; ".join(f"a las {hora_hablada(h)}, {n}" if h != "todo el día" else n for h, n in futuros[:3])
                 partes.append(f"En tu agenda tienes: {lista}.")
             else:
                 partes.append("No tienes nada más en la agenda por hoy.")
