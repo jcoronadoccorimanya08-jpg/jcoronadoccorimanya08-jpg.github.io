@@ -1,0 +1,331 @@
+"""
+Poderes de Jarvis: órdenes que se cumplen al toque, sin pasar por la IA
+(la IA local pequeña a veces no usa bien sus herramientas, así que estas
+órdenes se reconocen por palabras y se ejecutan directo).
+
+Cada poder devuelve el texto que Jarvis dice, o None si la frase no era para él.
+"""
+
+import datetime
+import json
+import os
+import re
+import subprocess
+import threading
+import unicodedata
+import urllib.parse
+import urllib.request
+import webbrowser
+from pathlib import Path
+
+CARPETA = Path(__file__).parent
+ARCHIVO_CONFIG = CARPETA / "config.json"      # privado: no se sube a GitHub
+EN_WINDOWS = os.name == "nt"
+SITIO = "https://jcoronadoccorimanya08-jpg.github.io"
+NAVEGADOR = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+
+# Se llama cuando un recordatorio vence (jarvis.py la conecta con la voz).
+AVISAR = print
+
+
+# ----------------------------------------------------------------- ajustes
+def config():
+    try:
+        return json.loads(ARCHIVO_CONFIG.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+
+
+def guardar_config(**cambios):
+    datos = config()
+    datos.update(cambios)
+    ARCHIVO_CONFIG.write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def ciudad():
+    return config().get("ciudad", "Cochabamba")
+
+
+# ----------------------------------------------------------------- utilidades
+def limpiar(texto: str) -> str:
+    """minúsculas, sin tildes ni signos: '¿Qué tal?' -> 'que tal'."""
+    t = unicodedata.normalize("NFD", texto.lower())
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    return re.sub(r"[^\w\s:]", " ", t).strip()
+
+
+def leer_url(url, timeout=10):
+    with urllib.request.urlopen(urllib.request.Request(url, headers=NAVEGADOR), timeout=timeout) as r:
+        return r.read()
+
+
+NUMEROS = {"un": 1, "uno": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6,
+           "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "quince": 15, "veinte": 20,
+           "treinta": 30, "cuarenta": 40, "cuarenta y cinco": 45, "sesenta": 60}
+
+
+def a_numero(palabra: str):
+    palabra = palabra.strip()
+    if palabra.isdigit():
+        return int(palabra)
+    return NUMEROS.get(palabra)
+
+
+def minutos_en(t: str):
+    """'en 20 minutos' -> 20, 'en media hora' -> 30, 'en 2 horas' -> 120."""
+    if "media hora" in t:
+        return 30
+    m = re.search(r"(\d+|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|quince|veinte|"
+                  r"treinta|cuarenta|sesenta)\s+(minuto|minutos|min|hora|horas|segundo|segundos)", t)
+    if not m:
+        return None
+    n = a_numero(m.group(1))
+    unidad = m.group(2)
+    if unidad.startswith("hora"):
+        return n * 60
+    if unidad.startswith("segundo"):
+        return n / 60
+    return n
+
+
+# ----------------------------------------------------------- teclas de Windows
+TECLAS = {"subir": 0xAF, "bajar": 0xAE, "silencio": 0xAD,
+          "pausa": 0xB3, "siguiente": 0xB0, "anterior": 0xB1}
+
+
+def tecla(nombre, veces=1):
+    if not EN_WINDOWS:
+        return False
+    import ctypes
+    codigo = TECLAS[nombre]
+    for _ in range(veces):
+        ctypes.windll.user32.keybd_event(codigo, 0, 0, 0)
+        ctypes.windll.user32.keybd_event(codigo, 0, 2, 0)
+    return True
+
+
+# ----------------------------------------------------------------- música
+def primer_video(busqueda: str):
+    """Busca en YouTube y devuelve el id del primer video, o None."""
+    html = leer_url("https://www.youtube.com/results?search_query=" + urllib.parse.quote(busqueda))
+    m = re.search(rb'"videoId":"([\w-]{11})"', html)
+    return m.group(1).decode() if m else None
+
+
+def poner_musica(que: str):
+    que = que.strip() or "música para estudiar"
+    try:
+        video = primer_video(que)
+    except Exception:
+        video = None
+    if video:
+        webbrowser.open(f"https://music.youtube.com/watch?v={video}")
+    else:
+        webbrowser.open("https://music.youtube.com/search?q=" + urllib.parse.quote(que))
+    return f"Poniendo {que}."
+
+
+# ----------------------------------------------------------------- calendario
+def eventos_del_dia(dia: datetime.date):
+    url = config().get("calendario")
+    if not url:
+        return None
+    import icalendar
+    import recurring_ical_events
+    cal = icalendar.Calendar.from_ical(leer_url(url, timeout=15))
+    zona = datetime.datetime.now().astimezone().tzinfo
+    inicio = datetime.datetime.combine(dia, datetime.time.min, zona)
+    fin = inicio + datetime.timedelta(days=1)
+    eventos = []
+    for ev in recurring_ical_events.of(cal).between(inicio, fin):
+        cuando = ev.get("DTSTART").dt
+        nombre = str(ev.get("SUMMARY", "Sin título"))
+        if isinstance(cuando, datetime.datetime):
+            cuando = cuando.astimezone(zona)
+            eventos.append((cuando.strftime("%H:%M"), nombre))
+        else:
+            eventos.append(("todo el día", nombre))
+    return sorted(eventos)
+
+
+def leer_agenda(t: str):
+    dia = datetime.date.today()
+    cual = "hoy"
+    if "pasado manana" in t:
+        dia, cual = dia + datetime.timedelta(days=2), "pasado mañana"
+    elif "manana" in t:
+        dia, cual = dia + datetime.timedelta(days=1), "mañana"
+    try:
+        eventos = eventos_del_dia(dia)
+    except Exception:
+        return "No pude leer tu calendario. Revisa tu internet."
+    if eventos is None:
+        return "Todavía no conectas tu Google Calendar. Ábrelo desde jarvis punto bat, opción 7."
+    if not eventos:
+        return f"No tienes nada en tu calendario para {cual}. Día libre."
+    partes = [f"a las {h}, {n}" if h != "todo el día" else f"todo el día, {n}" for h, n in eventos]
+    return f"Para {cual} tienes {len(eventos)}: " + "; ".join(partes) + "."
+
+
+# ----------------------------------------------------------------- clima
+CLIMA = {0: "despejado", 1: "casi despejado", 2: "parcialmente nublado", 3: "nublado",
+         45: "con neblina", 48: "con neblina", 51: "con llovizna", 53: "con llovizna",
+         55: "con llovizna fuerte", 61: "con lluvia ligera", 63: "con lluvia", 65: "con lluvia fuerte",
+         71: "con nieve", 80: "con chubascos", 81: "con chubascos", 82: "con chubascos fuertes",
+         95: "con tormenta", 96: "con tormenta y granizo", 99: "con tormenta y granizo"}
+
+
+def clima(lugar: str):
+    geo = json.loads(leer_url("https://geocoding-api.open-meteo.com/v1/search?count=1&language=es&name="
+                              + urllib.parse.quote(lugar)))
+    if not geo.get("results"):
+        return f"No encontré la ciudad {lugar}."
+    g = geo["results"][0]
+    datos = json.loads(leer_url(
+        "https://api.open-meteo.com/v1/forecast?timezone=auto&forecast_days=1"
+        f"&latitude={g['latitude']}&longitude={g['longitude']}"
+        "&current=temperature_2m,weather_code"
+        "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max"))
+    ahora, dia = datos["current"], datos["daily"]
+    cielo = CLIMA.get(ahora["weather_code"], "variable")
+    lluvia = dia["precipitation_probability_max"][0]
+    return (f"En {g['name']} hay {round(ahora['temperature_2m'])} grados, {cielo}. "
+            f"Hoy entre {round(dia['temperature_2m_min'][0])} y {round(dia['temperature_2m_max'][0])} grados, "
+            f"con {lluvia} por ciento de probabilidad de lluvia.")
+
+
+# ----------------------------------------------------------------- recordatorios
+def recordar_en(minutos: float, que: str):
+    que = que.strip() or "lo que me pediste"
+    def sonar():
+        AVISAR(f"Te recuerdo: {que}.")
+    threading.Timer(minutos * 60, sonar).start()
+    cuando = f"{round(minutos)} minuto{'s' if round(minutos) != 1 else ''}" if minutos >= 1 else "unos segundos"
+    return f"Listo. En {cuando} te recuerdo {que}."
+
+
+# ----------------------------------------------------------------- programas
+PROGRAMAS = {
+    "word": "winword", "excel": "excel", "powerpoint": "powerpnt", "bloc de notas": "notepad",
+    "calculadora": "calc", "explorador": "explorer", "archivos": "explorer", "paint": "mspaint",
+    "chrome": "chrome", "edge": "msedge", "configuracion": "ms-settings:", "spotify": "spotify:",
+    "whatsapp": "whatsapp:", "camara": "microsoft.windows.camera:",
+}
+WEBS = {
+    "rachas": f"{SITIO}/", "val q": f"{SITIO}/val-quirurgico/", "bitacora": f"{SITIO}/Bitacora/",
+    "billeflash": f"{SITIO}/BilleFlash/", "diario": f"{SITIO}/diario/", "focus flow": f"{SITIO}/focus-flow/",
+    "youtube music": "https://music.youtube.com", "youtube": "https://www.youtube.com",
+    "calendario": "https://calendar.google.com", "gmail": "https://mail.google.com",
+    "correo": "https://mail.google.com", "classroom": "https://classroom.google.com",
+}
+
+
+def abrir(que: str):
+    que = que.strip()
+    for nombre, url in WEBS.items():
+        if nombre in que:
+            webbrowser.open(url)
+            return f"Abriendo {nombre}."
+    for nombre, programa in PROGRAMAS.items():
+        if nombre in que:
+            if not EN_WINDOWS:
+                return "Eso solo funciona en Windows."
+            try:
+                os.startfile(programa)
+                return f"Abriendo {nombre}."
+            except OSError:
+                return f"No encontré {nombre} en tu laptop."
+    return None
+
+
+# ----------------------------------------------------------------- el reconocedor
+def ejecutar(texto: str):
+    """Si la frase es una orden conocida, la cumple y devuelve lo que Jarvis dice."""
+    t = limpiar(texto)
+
+    # Recordatorios: "recuérdame en 20 minutos sacar la ropa"
+    if "recuerdame" in t or "avisame" in t:
+        minutos = minutos_en(t)
+        if minutos:
+            que = re.sub(r".*?(recuerdame|avisame)\s*", "", t)
+            que = re.sub(r"(dentro de |en )?(\d+|un|una|media|dos|tres|cuatro|cinco|seis|siete|ocho|"
+                         r"nueve|diez|quince|veinte|treinta|cuarenta|sesenta)\s+(minutos?|min|horas?|"
+                         r"segundos?)\s*", "", que)
+            que = re.sub(r"^(que|de|para)\s+", "", que)
+            return recordar_en(minutos, que)
+
+    # Volumen
+    if "volumen" in t or "silencio" in t or "silencia" in t or "mutea" in t:
+        if not EN_WINDOWS:
+            return "Eso solo funciona en Windows."
+        if "silencio" in t or "silencia" in t or "mutea" in t or "quita el sonido" in t:
+            tecla("silencio")
+            return "Listo."
+        if any(p in t for p in ("sube", "subele", "mas alto", "aumenta")):
+            tecla("subir", 10 if "mucho" in t or "todo" in t else 5)
+            return "Volumen arriba."
+        if any(p in t for p in ("baja", "bajale", "mas bajo", "disminuye")):
+            tecla("bajar", 10 if "mucho" in t else 5)
+            return "Volumen abajo."
+
+    # Controles de la música
+    if re.search(r"\b(siguiente|pasa)\b.*\b(cancion|tema)\b|\bsiguiente cancion\b|^siguiente$", t):
+        return "Siguiente." if tecla("siguiente") else "Eso solo funciona en Windows."
+    if re.search(r"\b(anterior)\b", t) and ("cancion" in t or "tema" in t or t == "anterior"):
+        return "Anterior." if tecla("anterior") else "Eso solo funciona en Windows."
+    if re.search(r"\b(pausa|pausala|deten|para la musica|quita la musica|continua|reanuda)\b", t):
+        return "Listo." if tecla("pausa") else "Eso solo funciona en Windows."
+
+    # Apagar o bloquear la laptop
+    if re.search(r"\bcancela(r)?\b.*\bapagado\b|\bno apagues\b", t):
+        if EN_WINDOWS:
+            subprocess.run(["shutdown", "/a"], capture_output=True)
+        return "Cancelé el apagado."
+    if re.search(r"\b(apaga|apagar|reinicia|reiniciar)\b.*\b(laptop|computadora|pc|compu|maquina)\b", t):
+        minutos = minutos_en(t) or 1
+        reiniciar = "reinici" in t
+        if EN_WINDOWS:
+            subprocess.run(["shutdown", "/r" if reiniciar else "/s", "/t", str(int(minutos * 60))],
+                           capture_output=True)
+        accion = "Reinicio" if reiniciar else "Apago"
+        return (f"{accion} la laptop en {round(minutos)} minuto{'s' if minutos != 1 else ''}. "
+                f"Si cambias de opinión, dime cancela el apagado.")
+    if re.search(r"\bbloquea\b", t):
+        if EN_WINDOWS:
+            subprocess.run(["rundll32.exe", "user32.dll,LockWorkStation"])
+        return "Bloqueando."
+
+    # Focus Flow
+    if "focus" in t or "pomodoro" in t or re.search(r"\b(sesion de estudio|a estudiar|empezar a estudiar|"
+                                                    r"empieza a estudiar|modo estudio)\b", t):
+        webbrowser.open(f"{SITIO}/focus-flow/")
+        return "Abriendo Focus Flow. A darle con todo."
+
+    # Calendario
+    if re.search(r"\b(agenda|calendario|eventos|pendientes)\b|que tengo (hoy|manana|pasado)|"
+                 r"tengo algo (hoy|manana)|mis clases", t) and "abre" not in t:
+        return leer_agenda(t)
+
+    # Clima
+    if re.search(r"\b(clima|temperatura|llover|llueve|lluvia|calor|frio)\b|que tiempo hace|como esta el tiempo", t):
+        m = re.search(r"\ben\s+([a-z ]+)$", t)
+        lugar = m.group(1).strip() if m and m.group(1).strip() not in ("la calle", "casa") else ciudad()
+        try:
+            return clima(lugar)
+        except Exception:
+            return "No pude ver el clima. Revisa tu internet."
+
+    # Música: "pon música de Los Abuelos de la Nada", "reproduce Mil horas"
+    m = re.search(r"\b(pon|ponme|reproduce|reproducir|toca|quiero escuchar|escuchar)\b\s+(.*)", t)
+    if m and not re.search(r"\b(recordatorio|alarma|volumen)\b", t):
+        que = re.sub(r"^(la |el |un |una |algo de |musica de |musica |la cancion |cancion |canciones de )+",
+                     "", m.group(2))
+        que = re.sub(r"\s+en (youtube( music)?|spotify)$", "", que)
+        return poner_musica(que or "música")
+
+    # Abrir apps y programas: "abre Word", "abre BilleFlash"
+    m = re.search(r"\b(abre|abreme|abrir|inicia|lanza)\b\s+(.*)", t)
+    if m:
+        return abrir(m.group(2)) or None
+
+    return None

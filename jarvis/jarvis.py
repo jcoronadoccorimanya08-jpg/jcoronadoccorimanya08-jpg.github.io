@@ -25,17 +25,32 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
+import poderes
+
 # ----------------------------------------------------------------- ajustes
 CARPETA = Path(__file__).parent
 MODELO_IA = "qwen2.5:7b"          # cámbialo por "llama3.2:3b" si tu laptop va lenta
-MODELO_OIDO = "small"             # "base" = más rápido, "medium" = más preciso
+MODELO_OIDO = poderes.config().get("oido", "small")   # "medium" entiende mejor pero es más lento
 VOZ = "es_MX-ald-medium"          # voz de hombre. Otras: "es_ES-davefx-medium" (España, hombre)
 VELOCIDAD_VOZ = 0.85              # menos = habla más rápido (1.0 = normal)
 
 # Voz humana (opcional): ElevenLabs. Se activa solo si existe clave_elevenlabs.txt
 # (ábrelo con jarvis.bat, opción 5). Con ella, el texto de las respuestas sale a internet.
 ARCHIVO_CLAVE = CARPETA / "clave_elevenlabs.txt"
-VOZ_ELEVEN = "nPczCjzI2devNBz1zQrb"   # "Brian", hombre, voz grave. Cámbiala por otra de su biblioteca
+VOCES_ELEVEN = [   # (nombre, id, cómo suena). Se elige con jarvis.bat, opción 6
+    ("Liam", "TX3LPaxmHKxFdv7VOQHJ", "joven, claro y con energía"),
+    ("Chris", "iP95p4xoKVk53GtNz6dV", "natural y relajado, como un amigo"),
+    ("Will", "bIHbv24MWmeRgasZH58o", "amigable y tranquilo"),
+    ("Eric", "cjVigY5qzO86Huf0OWal", "suave y profesional"),
+    ("George", "JBFqnCBsd6RMkjVDRZzb", "cálido, tipo mayordomo británico"),
+    ("Daniel", "onwK4e9ZLuTAKqWW03F9", "formal, como presentador de noticias"),
+    ("Brian", "nPczCjzI2devNBz1zQrb", "grave y profundo"),
+]
+
+
+def voz_eleven():
+    return poderes.config().get("voz", VOCES_ELEVEN[0][1])
+
 MODELO_ELEVEN = "eleven_flash_v2_5"   # el más rápido, habla español
 ARCHIVO_MEMORIA = CARPETA / "memoria.json"
 SENSIBILIDAD_ACTIVACION = 0.5     # bájalo a 0.3 si no te escucha, súbelo si se activa solo
@@ -127,7 +142,7 @@ def buscar_noticias(tema: str, cuantas=5):
     import urllib.parse
     import xml.etree.ElementTree as ET
     url = ("https://news.google.com/rss/search?q=" + urllib.parse.quote(tema)
-           + "&hl=es-419&gl=PE&ceid=PE:es-419")
+           + "&hl=es-419&gl=BO&ceid=BO:es-419")
     pedido = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(pedido, timeout=10) as r:
         items = ET.fromstring(r.read()).findall("./channel/item")[:cuantas]
@@ -142,8 +157,8 @@ def tema_de_noticias(texto: str):
     for palabra in (" sobre ", " de ", " del ", " en "):
         if palabra in t:
             tema = texto[t.rindex(palabra) + len(palabra):]
-            return tema.strip(" ?¿.!¡,") or "Perú"
-    return "Perú"
+            return tema.strip(" ?¿.!¡,") or "Bolivia"
+    return "Bolivia"
 
 
 def respuesta_directa(texto: str):
@@ -177,6 +192,15 @@ class Cerebro:
             self.historial += [{"role": "user", "content": texto},
                                {"role": "assistant", "content": directa}]
             return directa
+        try:
+            hecho = poderes.ejecutar(texto)               # música, agenda, volumen, clima...
+        except Exception as e:
+            hecho = f"Algo falló al hacerlo: {e}"
+        if hecho:
+            print(f"   [poder -> {hecho}]")
+            self.historial += [{"role": "user", "content": texto},
+                               {"role": "assistant", "content": hecho}]
+            return hecho
         tema = tema_de_noticias(texto)
         if tema:
             try:
@@ -251,7 +275,7 @@ class Voz:
             self.piper = PiperVoice.load(str(descargar_voz()))
 
     def _eleven(self, texto):
-        url = (f"https://api.elevenlabs.io/v1/text-to-speech/{VOZ_ELEVEN}"
+        url = (f"https://api.elevenlabs.io/v1/text-to-speech/{voz_eleven()}"
                f"?output_format=pcm_22050")
         cuerpo = json.dumps({"text": texto, "model_id": MODELO_ELEVEN}).encode()
         pedido = urllib.request.Request(url, data=cuerpo, method="POST", headers={
@@ -291,7 +315,7 @@ class Oido:
         print("Cargando el oído (Whisper)...")
         self.modelo = WhisperModel(MODELO_OIDO, device="cpu", compute_type="int8")
 
-    def grabar(self, max_seg=15, silencio_seg=1.2):
+    def grabar(self, max_seg=15, silencio_seg=1.5):
         """Graba hasta que dejes de hablar ~1 segundo."""
         np = self.np
         bloque = int(FRECUENCIA * 0.1)
@@ -315,7 +339,8 @@ class Oido:
         audio = self.grabar()
         if audio is None:
             return ""
-        partes, _ = self.modelo.transcribe(audio, language="es", vad_filter=True, beam_size=1)
+        partes, _ = self.modelo.transcribe(audio, language="es", vad_filter=True, beam_size=5,
+                                           initial_prompt="Conversación en español con Jarvis, el asistente. Hola Jarvis, ¿qué tal? Pon música, ¿qué tengo hoy?, abre Focus Flow, sube el volumen.")
         return " ".join(p.text for p in partes).strip()
 
 
@@ -423,6 +448,43 @@ def guardar_clave():
         print("Clave borrada. Jarvis vuelve a la voz local.")
 
 
+def elegir_voz():
+    voz = Voz()
+    if not voz.clave:
+        print("Primero pon tu clave de ElevenLabs (opción 5).")
+        return
+    print("Voy a decirte una frase con cada voz. Luego eliges el número.\n")
+    for i, (nombre, id_voz, como) in enumerate(VOCES_ELEVEN, 1):
+        print(f"  {i}. {nombre}: {como}")
+        poderes.guardar_config(voz=id_voz)
+        voz.decir(f"Hola, soy {nombre}. ¿Qué tal, brother? Hoy en Cochabamba hace buen clima.")
+    print("\n  O pega el ID de una voz de la biblioteca de ElevenLabs (busca 'Spanish Latin American').")
+    eleccion = input("\nNúmero o ID de la voz: ").strip()
+    if eleccion.isdigit() and 1 <= int(eleccion) <= len(VOCES_ELEVEN):
+        nombre, id_voz, _ = VOCES_ELEVEN[int(eleccion) - 1]
+    elif len(eleccion) >= 15:
+        nombre, id_voz = "tu voz", eleccion
+    else:
+        nombre, id_voz, _ = VOCES_ELEVEN[0]
+    poderes.guardar_config(voz=id_voz)
+    voz.decir(f"Perfecto. Desde ahora hablo con la voz de {nombre}.")
+
+
+def conectar_calendario():
+    print("Para que Jarvis lea tu Google Calendar:")
+    print("  1. Abre calendar.google.com en la laptop.")
+    print("  2. Engranaje > Configuración > a la izquierda, en tu calendario, clic en tu nombre.")
+    print("  3. Baja hasta 'Dirección secreta en formato iCal' y cópiala.")
+    print("  (Es privada: queda solo en esta carpeta. No se la pases a nadie.)\n")
+    url = input("Pega la dirección aquí: ").strip()
+    if not url.startswith("https://"):
+        print("Eso no parece la dirección. Debe empezar con https://calendar.google.com/...")
+        return
+    poderes.guardar_config(calendario=url)
+    print("Probando...")
+    print(poderes.leer_agenda("hoy"))
+
+
 def main():
     import threading
     p = argparse.ArgumentParser(description="Jarvis local")
@@ -430,10 +492,16 @@ def main():
     p.add_argument("--voz", action="store_true", help="hablas tras presionar Enter")
     p.add_argument("--pantalla", action="store_true", help="modo Jarvis con pantalla")
     p.add_argument("--clave", action="store_true", help="guardar la clave de ElevenLabs")
+    p.add_argument("--voces", action="store_true", help="escuchar y elegir la voz")
+    p.add_argument("--calendario", action="store_true", help="conectar Google Calendar")
     modo = p.parse_args()
 
     if modo.clave:
         return guardar_clave()
+    if modo.voces:
+        return elegir_voz()
+    if modo.calendario:
+        return conectar_calendario()
 
     global MODELO_IA
     try:
@@ -447,9 +515,10 @@ def main():
         if not elegido:
             sys.exit(f"No hay ningún cerebro descargado. Corre:  ollama pull {MODELO_IA}")
         MODELO_IA = elegido
-    print(f"Cerebro: {MODELO_IA}   |   Reloj de la laptop: {ver_hora()}   |   Versión 6")
+    print(f"Cerebro: {MODELO_IA}   |   Reloj de la laptop: {ver_hora()}   |   Versión 7")
 
     if modo.texto:
+        poderes.AVISAR = lambda aviso: print(f"\n\a⏰ Jarvis: {aviso}\nTú: ", end="")
         print("Jarvis listo (modo texto). Escribe 'salir' para terminar.")
         while (texto := input("\nTú: ").strip()).lower() not in ("salir", "exit"):
             if texto:
@@ -464,6 +533,15 @@ def main():
     cambiar(voz="ElevenLabs" if voz.clave else "Piper (local)")
     if modo.pantalla:
         servir_pantalla(cerebro, voz, boton, candado)
+
+    def avisar(aviso):                               # recordatorios que vencen
+        print(f"\n⏰ {aviso}")
+        with candado:
+            cambiar(estado="hablando", tu="⏰ Recordatorio", jarvis=aviso)
+            voz.decir(aviso)
+            voz.decir(aviso)
+            cambiar(estado="esperando")
+    poderes.AVISAR = avisar
     oido = Oido()
     activacion = None if modo.voz else Activacion()
     import numpy as np

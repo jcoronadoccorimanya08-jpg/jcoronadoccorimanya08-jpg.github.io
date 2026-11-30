@@ -3,3 +3,4 @@ memoria.json
 __pycache__/
 .venv/
 clave_elevenlabs.txt
+config.json

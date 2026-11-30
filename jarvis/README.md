@@ -57,3 +57,19 @@ Prueba decirle: «¿Qué hora es?», «Abre Focus Flow», «Recuerda que mi exam
 3. Descríbela en `DEFINICIONES`.
 
 El modelo decide solo cuándo usarla.
+
+## Poderes (versión 7, en `poderes.py`)
+
+| Dile… | Hace |
+|---|---|
+| «Pon música de Los Abuelos de la Nada» | La pone en YouTube Music |
+| «Pausa», «siguiente canción», «sube el volumen», «silencio» | Controla la laptop |
+| «¿Qué tengo hoy?», «¿qué tengo mañana?» | Lee tu Google Calendar (opción 7 de `jarvis.bat`) |
+| «Abre Focus Flow», «sesión de estudio» | Abre Focus Flow |
+| «Abre Word / Excel / calculadora / BilleFlash» | Abre programas y tus apps |
+| «¿Va a llover?», «¿qué clima hace en Lima?» | Clima (Open-Meteo) |
+| «Recuérdame en 20 minutos sacar la ropa» | Te avisa con voz |
+| «Apaga la laptop en 30 minutos», «cancela el apagado», «bloquea la pantalla» | Control de la PC |
+| «Noticias de Cochabamba» | Titulares de Google Noticias |
+
+Archivos privados que **no** se suben a GitHub: `clave_elevenlabs.txt`, `config.json` (voz elegida y la dirección secreta del calendario) y `memoria.json`.

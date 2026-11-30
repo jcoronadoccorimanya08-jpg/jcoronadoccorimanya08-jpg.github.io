@@ -9,3 +9,5 @@ scipy
 scikit-learn
 tqdm
 requests
+icalendar
+recurring-ical-events
