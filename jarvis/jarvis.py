@@ -533,6 +533,15 @@ def conversar(cerebro, voz, texto):
 PROPIA = "http://127.0.0.1:8765"      # la pantalla de Rojo: la única que puede darle órdenes
 
 
+def rojo_ya_abierto():
+    """¿Ya hay un Rojo prendido? (solo puede haber uno: si no, se pisan con el micrófono)."""
+    try:
+        with urllib.request.urlopen(PROPIA + "/estado", timeout=1.5) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
 def servir_pantalla(cerebro, voz, boton, candado, abrir=True):
     import threading
     import apps
@@ -741,6 +750,10 @@ def main():
         return gratis.guardar_clave()
 
     global MODELO_IA
+    if not modo.texto and rojo_ya_abierto():
+        print(f"{ASISTENTE} ya está prendido. Te muestro su pantalla.")
+        abrir_ventana(PROPIA)
+        return
     cerebro = Cerebro()
     for intento in range(40):                 # al prender la laptop, Ollama tarda en arrancar
         try:
@@ -767,7 +780,7 @@ def main():
             nube.modelo(), nube.modelo())
     else:
         MODELO_IA_VISIBLE = MODELO_IA
-    print(f"Cerebro: {MODELO_IA_VISIBLE}   |   Reloj de la laptop: {ver_hora()}   |   Versión 20")
+    print(f"Cerebro: {MODELO_IA_VISIBLE}   |   Reloj de la laptop: {ver_hora()}   |   Versión 21")
 
     if modo.texto:
         poderes.AVISAR = lambda aviso: print(f"\n\a⏰ Jarvis: {aviso}\nTú: ", end="")
