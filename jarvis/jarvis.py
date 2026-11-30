@@ -31,6 +31,12 @@ MODELO_IA = "qwen2.5:7b"          # cámbialo por "llama3.2:3b" si tu laptop va 
 MODELO_OIDO = "small"             # "base" = más rápido, "medium" = más preciso
 VOZ = "es_MX-ald-medium"          # voz de hombre. Otras: "es_ES-davefx-medium" (España, hombre)
 VELOCIDAD_VOZ = 0.85              # menos = habla más rápido (1.0 = normal)
+
+# Voz humana (opcional): ElevenLabs. Se activa solo si existe clave_elevenlabs.txt
+# (ábrelo con jarvis.bat, opción 5). Con ella, el texto de las respuestas sale a internet.
+ARCHIVO_CLAVE = CARPETA / "clave_elevenlabs.txt"
+VOZ_ELEVEN = "nPczCjzI2devNBz1zQrb"   # "Brian", hombre, voz grave. Cámbiala por otra de su biblioteca
+MODELO_ELEVEN = "eleven_flash_v2_5"   # el más rápido, habla español
 ARCHIVO_MEMORIA = CARPETA / "memoria.json"
 SENSIBILIDAD_ACTIVACION = 0.5     # bájalo a 0.3 si no te escucha, súbelo si se activa solo
 FRECUENCIA = 16000                # Whisper y openWakeWord trabajan a 16 kHz
@@ -217,27 +223,61 @@ def descargar_voz():
     return carpeta / f"{VOZ}.onnx"
 
 
+def leer_clave():
+    try:
+        return ARCHIVO_CLAVE.read_text(encoding="utf-8").strip() or None
+    except FileNotFoundError:
+        return None
+
+
 class Voz:
+    """Usa ElevenLabs (humana) si hay clave; si no, o si falla internet, Piper (local)."""
+
     def __init__(self):
         import numpy as np
         import sounddevice as sd
-        from piper import PiperVoice
         self.np, self.sd = np, sd
-        self.voz = PiperVoice.load(str(descargar_voz()))
-        self.frecuencia = self.voz.config.sample_rate
+        self.clave = leer_clave()
+        self.piper = None
+        if self.clave:
+            print("Voz: ElevenLabs (humana)")
+        else:
+            self._cargar_piper()
+            print("Voz: Piper (local)")
+
+    def _cargar_piper(self):
+        if self.piper is None:
+            from piper import PiperVoice
+            self.piper = PiperVoice.load(str(descargar_voz()))
+
+    def _eleven(self, texto):
+        url = (f"https://api.elevenlabs.io/v1/text-to-speech/{VOZ_ELEVEN}"
+               f"?output_format=pcm_22050")
+        cuerpo = json.dumps({"text": texto, "model_id": MODELO_ELEVEN}).encode()
+        pedido = urllib.request.Request(url, data=cuerpo, method="POST", headers={
+            "xi-api-key": self.clave, "Content-Type": "application/json"})
+        with urllib.request.urlopen(pedido, timeout=20) as r:
+            return self.np.frombuffer(r.read(), dtype=self.np.int16), 22050
+
+    def _piper(self, texto):
+        self._cargar_piper()
+        from piper import SynthesisConfig
+        trozos = [p.audio_int16_array for p in
+                  self.piper.synthesize(texto, SynthesisConfig(length_scale=VELOCIDAD_VOZ))]
+        return self.np.concatenate(trozos), self.piper.config.sample_rate
 
     def decir(self, texto: str):
         if not texto:
             return
-        trozos = []
-        if hasattr(self.voz, "synthesize_wav"):          # piper-tts 1.3 o más nuevo
-            from piper import SynthesisConfig
-            for parte in self.voz.synthesize(texto, SynthesisConfig(length_scale=VELOCIDAD_VOZ)):
-                trozos.append(parte.audio_int16_array)
-        else:                                            # versiones anteriores
-            trozos.append(self.np.frombuffer(b"".join(self.voz.synthesize_stream_raw(texto)),
-                                             dtype=self.np.int16))
-        self.sd.play(self.np.concatenate(trozos), self.frecuencia)
+        audio = None
+        if self.clave:
+            try:
+                audio = self._eleven(texto)
+            except Exception as e:
+                print(f"   (ElevenLabs falló: {e}. Uso la voz local.)")
+        if audio is None:
+            audio = self._piper(texto)
+        self.sd.play(*audio)
         self.sd.wait()
 
 
@@ -290,11 +330,15 @@ class Activacion:
         openwakeword.utils.download_models(["hey_jarvis"])
         self.modelo = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx")
 
-    def esperar(self):
+    def esperar(self, boton=None):
+        """Vuelve cuando oye "Hey Jarvis" o cuando tocan el botón de la pantalla."""
         print('\n(Esperando "Hey Jarvis"...)')
         with self.sd.InputStream(samplerate=FRECUENCIA, channels=1, dtype="int16", blocksize=1280) as mic:
             while True:
                 trozo = mic.read(1280)[0][:, 0]
+                if boton is not None and boton.is_set():
+                    boton.clear()
+                    return
                 if max(self.modelo.predict(trozo).values()) > SENSIBILIDAD_ACTIVACION:
                     self.modelo.reset()
                     return
@@ -307,12 +351,89 @@ def pitido(sd, np):
     print("🎙️  Te escucho... habla ahora")
 
 
+# ----------------------------------------------------------------- pantalla
+ESTADO = {"estado": "cargando", "tu": "", "jarvis": "", "cerebro": "", "voz": ""}
+
+
+def cambiar(**cambios):
+    ESTADO.update(cambios)
+
+
+def conversar(cerebro, voz, texto):
+    """Una vuelta completa: pensar, mostrar y hablar."""
+    cambiar(estado="pensando", tu=texto, jarvis="")
+    t0 = time.time()
+    respuesta = cerebro.responder(texto)
+    print(f"Jarvis ({time.time() - t0:.1f} s):", respuesta)
+    cambiar(estado="hablando", jarvis=respuesta)
+    voz.decir(respuesta)
+
+
+def servir_pantalla(cerebro, voz, boton, candado):
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    html = (CARPETA / "pantalla.html").read_bytes()
+
+    class Manejador(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _enviar(self, cuerpo, tipo):
+            self.send_response(200)
+            self.send_header("Content-Type", tipo)
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(cuerpo)
+
+        def do_GET(self):
+            if self.path == "/estado":
+                self._enviar(json.dumps(ESTADO).encode(), "application/json")
+            else:
+                self._enviar(html, "text/html; charset=utf-8")
+
+        def do_POST(self):
+            largo = int(self.headers.get("Content-Length", 0))
+            datos = json.loads(self.rfile.read(largo) or b"{}")
+            if self.path == "/hablar":
+                boton.set()
+            elif self.path == "/preguntar" and datos.get("texto", "").strip():
+                def tarea():
+                    with candado:
+                        conversar(cerebro, voz, datos["texto"].strip())
+                        cambiar(estado="esperando")
+                threading.Thread(target=tarea, daemon=True).start()
+            self._enviar(b"{}", "application/json")
+
+    servidor = ThreadingHTTPServer(("127.0.0.1", 8765), Manejador)   # solo tu laptop la ve
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    webbrowser.open("http://127.0.0.1:8765")
+
+
 # ----------------------------------------------------------------- arranque
+def guardar_clave():
+    print("Pega tu clave de ElevenLabs (elevenlabs.io > tu perfil > API Keys) y presiona Enter.")
+    print("Se guarda solo en esta carpeta, en tu laptop. Déjala vacía para volver a la voz local.")
+    clave = input("Clave: ").strip()
+    if clave:
+        ARCHIVO_CLAVE.write_text(clave, encoding="utf-8")
+        print("Guardada. Probando la voz...")
+        Voz().decir("Hola. Soy Jarvis, y ahora sueno mucho más humano.")
+    elif ARCHIVO_CLAVE.exists():
+        ARCHIVO_CLAVE.unlink()
+        print("Clave borrada. Jarvis vuelve a la voz local.")
+
+
 def main():
+    import threading
     p = argparse.ArgumentParser(description="Jarvis local")
     p.add_argument("--texto", action="store_true", help="chat escrito, sin micrófono")
     p.add_argument("--voz", action="store_true", help="hablas tras presionar Enter")
+    p.add_argument("--pantalla", action="store_true", help="modo Jarvis con pantalla")
+    p.add_argument("--clave", action="store_true", help="guardar la clave de ElevenLabs")
     modo = p.parse_args()
+
+    if modo.clave:
+        return guardar_clave()
 
     global MODELO_IA
     try:
@@ -326,7 +447,7 @@ def main():
         if not elegido:
             sys.exit(f"No hay ningún cerebro descargado. Corre:  ollama pull {MODELO_IA}")
         MODELO_IA = elegido
-    print(f"Cerebro: {MODELO_IA}   |   Reloj de la laptop: {ver_hora()}   |   Versión 5")
+    print(f"Cerebro: {MODELO_IA}   |   Reloj de la laptop: {ver_hora()}   |   Versión 6")
 
     if modo.texto:
         print("Jarvis listo (modo texto). Escribe 'salir' para terminar.")
@@ -335,31 +456,42 @@ def main():
                 print("Jarvis:", cerebro.responder(texto))
         return
 
-    oido, voz = Oido(), Voz()
+    boton, candado = threading.Event(), threading.Lock()
+    if modo.pantalla:
+        cambiar(cerebro=MODELO_IA)
+        print("Abriendo la pantalla de Jarvis en tu navegador...")
+    voz = Voz()
+    cambiar(voz="ElevenLabs" if voz.clave else "Piper (local)")
+    if modo.pantalla:
+        servir_pantalla(cerebro, voz, boton, candado)
+    oido = Oido()
     activacion = None if modo.voz else Activacion()
     import numpy as np
     import sounddevice as sd
+    cambiar(estado="hablando", jarvis="A sus órdenes. Jarvis en línea.")
     voz.decir("A sus órdenes. Jarvis en línea.")
 
     while True:
         try:
+            cambiar(estado="esperando")
             if activacion:
-                activacion.esperar()
+                activacion.esperar(boton)
             else:
                 input("\n[Enter para hablar, Ctrl+C para salir] ")
-            pitido(sd, np)
-            texto = oido.escuchar()
-            if not texto:
-                print("(No te escuché. Intenta otra vez, más cerca del micrófono.)")
-                continue
-            print("Tú:", texto)
-            if any(x in texto.lower() for x in ("apágate", "apagate", "descansa jarvis")):
-                voz.decir("Hasta luego. Aquí estaré.")
-                return
-            t0 = time.time()
-            respuesta = cerebro.responder(texto)
-            print(f"Jarvis ({time.time() - t0:.1f} s):", respuesta)
-            voz.decir(respuesta)
+            with candado:
+                pitido(sd, np)
+                cambiar(estado="escuchando", tu="", jarvis="")
+                texto = oido.escuchar()
+                if not texto:
+                    print("(No te escuché. Intenta otra vez, más cerca del micrófono.)")
+                    cambiar(jarvis="No te escuché bien. Inténtalo otra vez.")
+                    continue
+                print("Tú:", texto)
+                if any(x in texto.lower() for x in ("apágate", "apagate", "descansa jarvis")):
+                    cambiar(estado="apagado", tu=texto, jarvis="Hasta luego. Aquí estaré.")
+                    voz.decir("Hasta luego. Aquí estaré.")
+                    return
+                conversar(cerebro, voz, texto)
         except KeyboardInterrupt:
             print("\nHasta luego.")
             return

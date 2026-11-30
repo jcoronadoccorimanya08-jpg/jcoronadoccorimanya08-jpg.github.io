@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis</title>
+<style>
+  :root {
+    --fondo: #05080d;
+    --panel: rgba(18, 32, 46, 0.6);
+    --borde: rgba(90, 200, 250, 0.18);
+    --texto: #dbe7f0;
+    --suave: #7f93a3;
+    --color: #4fd1ff;          /* cambia según el estado */
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    background: radial-gradient(ellipse at 50% 35%, #0b1724 0%, var(--fondo) 70%);
+    color: var(--texto);
+    font-family: "Segoe UI", system-ui, sans-serif;
+    min-height: 100vh;
+    display: flex; flex-direction: column; align-items: center;
+    padding: 24px 16px;
+    overflow-x: hidden;
+  }
+  body[data-estado="escuchando"] { --color: #3dffa8; }
+  body[data-estado="pensando"]   { --color: #ffc94d; }
+  body[data-estado="hablando"]   { --color: #4fd1ff; }
+  body[data-estado="apagado"]    { --color: #ff5d6c; }
+
+  header { width: 100%; max-width: 760px; display: flex; justify-content: space-between;
+           font-size: 13px; color: var(--suave); letter-spacing: .08em; text-transform: uppercase; }
+  #reloj { font-variant-numeric: tabular-nums; color: var(--texto); white-space: nowrap; margin-left: 12px; }
+
+  .nucleo { position: relative; width: min(300px, 70vw); aspect-ratio: 1; margin: 36px 0 20px; cursor: pointer; }
+  .anillo { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--color);
+            opacity: .25; transition: border-color .4s; }
+  .a1 { inset: 0;    border-style: dashed; animation: girar 30s linear infinite; }
+  .a2 { inset: 9%;   border-width: 3px; border-left-color: transparent; border-right-color: transparent;
+        opacity: .6; animation: girar 8s linear infinite reverse; }
+  .a3 { inset: 20%;  border-top-color: transparent; opacity: .45; animation: girar 5s linear infinite; }
+  .centro { position: absolute; inset: 31%; border-radius: 50%;
+            background: radial-gradient(circle, #fff 0%, var(--color) 35%, transparent 72%);
+            box-shadow: 0 0 60px var(--color), 0 0 120px color-mix(in srgb, var(--color) 40%, transparent);
+            transition: background .4s, box-shadow .4s; animation: latir 3s ease-in-out infinite; }
+  body[data-estado="escuchando"] .centro { animation-duration: .9s; }
+  body[data-estado="pensando"] .a2, body[data-estado="pensando"] .a3 { animation-duration: 1.2s; }
+  body[data-estado="hablando"] .centro { animation: hablar .35s ease-in-out infinite alternate; }
+  @keyframes girar { to { transform: rotate(360deg); } }
+  @keyframes latir { 50% { transform: scale(.88); opacity: .8; } }
+  @keyframes hablar { from { transform: scale(.85); } to { transform: scale(1.08); } }
+
+  #estado { font-size: 15px; letter-spacing: .3em; text-transform: uppercase; color: var(--color);
+            transition: color .4s; min-height: 1.4em; }
+
+  .conversa { width: 100%; max-width: 760px; margin-top: 28px; display: grid; gap: 12px; }
+  .burbuja { background: var(--panel); border: 1px solid var(--borde); border-radius: 14px;
+             padding: 14px 18px; line-height: 1.5; backdrop-filter: blur(6px); min-height: 52px; }
+  .burbuja b { display: block; font-size: 11px; letter-spacing: .15em; text-transform: uppercase;
+               color: var(--suave); margin-bottom: 4px; font-weight: 600; }
+  #jarvis { font-size: 18px; }
+
+  form { width: 100%; max-width: 760px; margin-top: 18px; display: flex; gap: 10px; }
+  input { flex: 1; min-width: 0; background: var(--panel); border: 1px solid var(--borde);
+          color: var(--texto); border-radius: 12px; padding: 14px 16px; font-size: 16px; outline: none; }
+  input:focus { border-color: var(--color); }
+  button { background: transparent; color: var(--color); border: 1px solid var(--color);
+           border-radius: 12px; padding: 0 18px; font-size: 15px; cursor: pointer; white-space: nowrap; }
+  button:hover { background: color-mix(in srgb, var(--color) 15%, transparent); }
+
+  footer { margin-top: auto; padding-top: 24px; font-size: 12px; color: var(--suave); text-align: center; }
+  #desconectado { display: none; color: #ff5d6c; }
+</style>
+</head>
+<body data-estado="cargando">
+  <header>
+    <span>J.A.R.V.I.S · <span id="info">cargando</span></span>
+    <span id="reloj">--:--</span>
+  </header>
+
+  <div class="nucleo" id="nucleo" title="Toca para hablar">
+    <div class="anillo a1"></div><div class="anillo a2"></div><div class="anillo a3"></div>
+    <div class="centro"></div>
+  </div>
+  <div id="estado">Cargando</div>
+
+  <div class="conversa">
+    <div class="burbuja"><b>Tú</b><span id="tu">Di «Hey Jarvis» o toca el núcleo.</span></div>
+    <div class="burbuja"><b>Jarvis</b><span id="jarvis">…</span></div>
+  </div>
+
+  <form id="form">
+    <input id="pregunta" placeholder="O escríbele aquí…" autocomplete="off">
+    <button type="submit">Enviar</button>
+  </form>
+
+  <footer>
+    <span id="desconectado">Jarvis está apagado. Ábrelo con jarvis.bat, opción 4.<br></span>
+    Esta pantalla solo se ve en tu laptop
+  </footer>
+
+<script>
+  const NOMBRES = { cargando: "Cargando", esperando: "En espera", escuchando: "Escuchando",
+                    pensando: "Pensando", hablando: "Hablando", apagado: "Apagado" };
+  const $ = (id) => document.getElementById(id);
+
+  async function actualizar() {
+    try {
+      const r = await fetch("/estado", { cache: "no-store" });
+      const e = await r.json();
+      document.body.dataset.estado = e.estado;
+      $("estado").textContent = NOMBRES[e.estado] || e.estado;
+      if (e.tu) $("tu").textContent = e.tu;
+      if (e.jarvis) $("jarvis").textContent = e.jarvis;
+      $("info").textContent = [e.cerebro, e.voz].filter(Boolean).join(" · ") || "cargando";
+      $("desconectado").style.display = "none";
+    } catch {
+      document.body.dataset.estado = "apagado";
+      $("estado").textContent = "Desconectado";
+      $("desconectado").style.display = "inline";
+    }
+  }
+  setInterval(actualizar, 300);
+  actualizar();
+
+  setInterval(() => {
+    $("reloj").textContent = new Date().toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" });
+  }, 1000);
+
+  $("nucleo").onclick = () => fetch("/hablar", { method: "POST", body: "{}" });
+  $("form").onsubmit = (ev) => {
+    ev.preventDefault();
+    const texto = $("pregunta").value.trim();
+    if (!texto) return;
+    $("pregunta").value = "";
+    fetch("/preguntar", { method: "POST", body: JSON.stringify({ texto }) });
+  };
+</script>
+</body>
+</html>
