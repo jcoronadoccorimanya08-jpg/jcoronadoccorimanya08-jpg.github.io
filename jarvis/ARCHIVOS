@@ -2,6 +2,7 @@ ARCHIVOS
 README.md
 actualizar.py
 apps.py
+archivos.py
 crear_icono.bat
 estudio.py
 gratis.py
@@ -10,8 +11,10 @@ instalar.bat
 jarvis.bat
 jarvis.ico
 jarvis.py
+modos.py
 nube.py
 oficina.py
+ojos.py
 pantalla.html
 poderes.py
 puente.gs

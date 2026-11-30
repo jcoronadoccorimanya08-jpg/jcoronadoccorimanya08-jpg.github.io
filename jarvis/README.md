@@ -147,3 +147,19 @@ programa es tuyo y no está publicado; se acepta con Configuración avanzada →
 - Seguridad: el puente solo responde a quien tenga la clave secreta que Rojo genera al azar (se guarda solo en
   `config.json`). Tu clave de Groq queda en las propiedades del script, en tu cuenta; nunca en el código.
 - Pruebas del puente: `node pruebas_puente.js` (Google simulado).
+
+## Modos, pantalla y archivos (versión 30: `modos.py`, `ojos.py`, `archivos.py`)
+
+- **Modo estudio** («modo estudio», «vamos a estudiar», «… con música»): abre Focus Flow. Si pasas más de 2
+  minutos seguidos en YouTube, Instagram, TikTok, Facebook, Netflix, Twitch, Reddit o X, Rojo te lo recuerda con
+  cariño (como mucho cada 10 minutos). Solo mira el **título** de la ventana del frente; no guarda nada.
+  «Es para estudiar» deja ese sitio en paz; «terminé de estudiar» lo apaga (se apaga solo a las 6 horas).
+- **Modo examen** («modo examen», «modo examen de hematología»): busca tu próximo examen en la agenda, te dice
+  cuánto falta, abre Focus Flow y te toma 5 preguntas de tus apuntes.
+- **Buenas noches** («me voy a dormir», o «buenas noches» desde las 9 de la noche): lo que tienes mañana y el
+  clima, cierra la música, apaga la pantalla y no te habla solo hasta las 6. «Buenos días»: hora, clima y lo de hoy.
+- **¿Qué hay en mi pantalla?** («¿qué dice esto?», «mira mi pantalla y dime la respuesta»): foto de la pantalla
+  principal, solo cuando lo pides; va a un modelo de Groq que ve imágenes y no se guarda.
+- **Buscar archivos** («busca el PDF de anemias», «¿dónde está el Excel de notas?», «abre el pdf de hemato
+  clase»): por el nombre, en Escritorio, Documentos, Descargas, Imágenes, Videos, Música, OneDrive y tus carpetas
+  de estudio. Luego «abre el 2».

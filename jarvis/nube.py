@@ -89,6 +89,23 @@ HERRAMIENTAS = [
      "input_schema": {"type": "object", "properties": {"descripcion": {"type": "string"}}, "required": ["descripcion"]}},
     {"name": "anotar_en_excel", "description": "Agrega una fila a la hoja de Excel abierta (o a la última tabla creada).",
      "input_schema": {"type": "object", "properties": {"texto": {"type": "string"}}, "required": ["texto"]}},
+    {"name": "modo", "description": "Activa un modo: estudio (abre Focus Flow y avisa si se distrae), examen (estudio + "
+                                    "cuenta regresiva + preguntas de sus apuntes), buenas_noches (lo de mañana, cierra "
+                                    "la música y apaga la pantalla) o normal (apaga el modo).",
+     "input_schema": {"type": "object", "properties": {
+         "cual": {"type": "string", "enum": ["estudio", "examen", "buenas_noches", "normal"]},
+         "tema": {"type": "string", "description": "tema del examen (opcional)"}}, "required": ["cual"]}},
+    {"name": "ver_pantalla", "description": "Mira la pantalla de la laptop y responde. SOLO si el usuario pide que mires "
+                                            "su pantalla («¿qué hay en mi pantalla?», «¿qué dice esto?»).",
+     "input_schema": {"type": "object", "properties": {"pregunta": {"type": "string"}}, "required": ["pregunta"]}},
+    {"name": "buscar_archivos", "description": "Busca archivos en la laptop por su nombre (Escritorio, Documentos, "
+                                               "Descargas, Imágenes, OneDrive) y los numera para abrirlos.",
+     "input_schema": {"type": "object", "properties": {
+         "que": {"type": "string", "description": "palabras del nombre del archivo"},
+         "tipo": {"type": "string", "description": "pdf, word, excel, powerpoint, foto, video, audio o vacío"}},
+         "required": ["que"]}},
+    {"name": "abrir_archivo", "description": "Abre uno de los archivos de la última búsqueda, por su número.",
+     "input_schema": {"type": "object", "properties": {"numero": {"type": "integer"}}, "required": ["numero"]}},
     {"name": "mover_evento", "description": "Prepara mover un evento de la agenda a otra fecha u hora (necesita el "
                                             "puente de Google). Devuelve una pregunta de confirmación: léela tal cual.",
      "input_schema": {"type": "object", "properties": {
@@ -150,6 +167,10 @@ class Nube:
                 f"{'reinicia' if reiniciar else 'apaga'} la laptop en {int(minutos) or 1} minutos"),
             "cancelar_apagado": lambda: poderes.ejecutar("cancela el apagado"),
             "cerrar": lambda que: poderes.cerrar(que),
+            "modo": lambda cual, tema="": __import__("modos").usar(cual, tema),
+            "ver_pantalla": lambda pregunta="": __import__("ojos").ver(pregunta),
+            "buscar_archivos": lambda que, tipo="": __import__("archivos").buscar_y_contar(que, tipo),
+            "abrir_archivo": lambda numero: __import__("archivos").abrir_numero(numero),
             "mover_evento": lambda buscar="", fecha="", hora="", dia="":
                 __import__("puente").preparar_cambio("mover", buscar, fecha, hora, dia),
             "borrar_evento": lambda buscar="", dia="": __import__("puente").preparar_cambio("borrar", buscar, dia=dia),

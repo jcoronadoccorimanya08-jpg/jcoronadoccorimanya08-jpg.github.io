@@ -819,6 +819,145 @@ def gmail_por_el_puente_solo_lee():
         puente._enviar = original
 
 
+# ---------------------------------------------------------------- modos, pantalla y archivos
+@prueba
+def modo_estudio_avisa_con_carino_y_sin_insistir():
+    import modos
+    abiertas = []
+    original = poderes.abrir_url
+    poderes.abrir_url = lambda url, *a, **k: abiertas.append(url)
+    try:
+        assert poderes.ejecutar("Rojo, modo estudio").startswith("Modo estudio: abrí Focus Flow.")
+        assert abiertas == [f"{poderes.SITIO}/focus-flow/"] and modos.ESTADO["modo"] == "estudio"
+        t0 = 1000.0
+        assert modos.paso("Anemias - Ninja Nerd - YouTube - Google Chrome", t0) is None        # recién llega
+        assert modos.paso("Anemias - Ninja Nerd - YouTube - Google Chrome", t0 + 60) is None   # 1 minuto: nada
+        aviso = modos.paso("Anemias - Ninja Nerd - YouTube - Google Chrome", t0 + 130)
+        assert aviso and "YouTube" in aviso, aviso
+        assert modos.paso("Anemias - Ninja Nerd - YouTube - Google Chrome", t0 + 300) is None  # no insiste
+        assert modos.paso("Focus Flow", t0 + 310) is None
+        assert modos.paso("Lofi - YouTube Music", t0 + 2000) is None                          # música: no cuenta
+        assert modos.paso("(3) Instagram - Google Chrome", t0 + 2000) is None
+        assert modos.paso("(3) Instagram - Google Chrome", t0 + 2200) is not None
+        modos.ESTADO["distraido"] = "Instagram"
+        assert poderes.ejecutar("Es para estudiar") == "Entendido, Instagram no cuenta hasta que termines de estudiar."
+        assert modos.paso("(3) Instagram - Google Chrome", t0 + 4000) is None
+        assert modos.paso("(3) Instagram - Google Chrome", t0 + 9000) is None
+        assert poderes.ejecutar("Ya terminé de estudiar").startswith("Listo, salimos del modo estudio. Estuviste ")
+        assert modos.ESTADO["modo"] is None and modos.paso("YouTube", t0 + 9999) is None
+        assert poderes.ejecutar("Ayúdame a estudiar la anemia") != "Modo estudio: abrí Focus Flow."
+    finally:
+        poderes.abrir_url = original
+        modos.ESTADO["modo"] = None
+
+
+@prueba
+def modo_examen_cuenta_los_dias_y_pregunta():
+    import estudio
+    import modos
+    hoy = datetime.date.today()
+    viernes = hoy + datetime.timedelta(days=3)
+    poderes.eventos_entre = lambda desde, dias=1: [(viernes, "08:00", "Examen Parcial de Hematología", None)]
+    original_url, original_quiz = poderes.abrir_url, estudio.empezar_quiz
+    poderes.abrir_url = lambda *a, **k: None
+    estudio.empezar_quiz = lambda tema, cantidad=5: f"Listo: {cantidad} preguntas de {tema}."
+    try:
+        r = poderes.ejecutar("Rojo, modo examen")
+        assert r.startswith("Tu «Examen Parcial de Hematología» es el ") and "faltan 3 días" in r, r
+        assert r.endswith("Listo: 5 preguntas de hematologia."), r
+        assert modos.ESTADO["modo"] == "examen"
+    finally:
+        poderes.abrir_url, estudio.empezar_quiz = original_url, original_quiz
+        modos.ESTADO["modo"] = None
+
+
+@prueba
+def buenas_noches_resume_manana_y_luego_calla():
+    import modos
+    manana = datetime.date.today() + datetime.timedelta(days=1)
+    poderes.eventos_entre = lambda desde, dias=1: [(manana, "08:00", "Práctico de Hematología", None)] \
+        if desde == manana else []
+    original_pronostico = poderes.pronostico_datos
+    poderes.pronostico_datos = lambda lugar: ("Cochabamba", {"daily": {
+        "temperature_2m_min": [12, 11.6], "temperature_2m_max": [26, 25.4], "precipitation_probability_max": [0, 10]}})
+    pantallas = []
+    original_apagar = modos.apagar_pantalla
+    modos.apagar_pantalla = lambda: pantallas.append("apagada")
+    original_timer = threading.Timer
+    threading.Timer = lambda segundos, f: types.SimpleNamespace(start=f)
+    try:
+        r = poderes.ejecutar("Me voy a dormir")
+        assert r.startswith("Buenas noches") and "Mañana tienes 1: a las 8 de la mañana, Práctico de Hematología." in r, r
+        assert "entre 12 y 25 grados, sin lluvia." in r and r.endswith("Que descanses."), r
+        assert pantallas == ["apagada"] and modos.callado()
+        r = poderes.ejecutar("Buenos días")
+        assert not modos.callado() and "Hoy no tienes nada en tu agenda." in r, r
+    finally:
+        poderes.pronostico_datos, modos.apagar_pantalla, threading.Timer = original_pronostico, original_apagar, original_timer
+        modos.ESTADO["modo"] = None
+
+
+@prueba
+def pantalla_solo_si_lo_pides_y_elige_modelo_que_ve():
+    import ojos
+    limpiar_config()
+    (Path(gratis.CARPETA) / "clave_groq.txt").write_text("gsk_prueba", encoding="utf-8")
+    pedidos = []
+
+    def pedir(ruta, cuerpo=None, clave=None):
+        pedidos.append((ruta, cuerpo and cuerpo["model"]))
+        if ruta == "/models":
+            return {"data": [{"id": "openai/gpt-oss-120b"}, {"id": "qwen/qwen3.6-27b"}, {"id": "whisper-large-v3"}]}
+        if cuerpo["model"] == "qwen/qwen3.6-27b":
+            raise urllib.error.HTTPError(ruta, 400, "no ve imágenes", {}, None)
+        assert cuerpo["messages"][1]["content"][1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
+        return {"choices": [{"message": {"content": "Es una pregunta de **anemias**: la respuesta es la B."}}]}
+    original = gratis.pedir
+    gratis.pedir = pedir
+    capturas = []
+    original_captura = ojos.captura
+    ojos.captura = lambda max_ancho=1600: capturas.append(1) or b"jpeg"
+    try:
+        assert ojos.preguntar("toma una captura de pantalla", "Toma una captura de pantalla") is None
+        assert ojos.preguntar("pon musica", "Pon música") is None and capturas == []
+        r = ojos.ver("Rojo, ¿cuál es la respuesta correcta?", foto=b"jpeg")
+        assert r == "Es una pregunta de anemias: la respuesta es la B.", r
+        assert [m for _, m in pedidos[1:]] == ["qwen/qwen3.6-27b", "qwen/qwen3.8-27b"], pedidos
+        assert poderes.config()["modelo_vision"] == "qwen/qwen3.8-27b"
+    finally:
+        gratis.pedir, ojos.captura = original, original_captura
+
+
+@prueba
+def buscar_archivos_por_nombre_y_abrir_por_numero():
+    import archivos
+    raiz = Path(tempfile.mkdtemp(prefix="rojo-archivos-"))
+    (raiz / "Descargas").mkdir()
+    (raiz / "U" / "Hemato").mkdir(parents=True)
+    (raiz / "AppData").mkdir()
+    for f in ("Descargas/Hematología - Anemias.pdf", "U/Hemato/anemias_resumen.docx", "U/Hemato/Hemato clase 3.pdf",
+              "AppData/anemias cache.pdf", "Descargas/Notas finales.xlsx"):
+        (raiz / f).write_bytes(b"x")
+    os.utime(raiz / "U/Hemato/Hemato clase 3.pdf", (time.time() - 86400 * 3, time.time() - 86400 * 3))
+    original = archivos.carpetas
+    archivos.carpetas = lambda: [raiz]
+    abiertos = []
+    original_abrir = archivos.abrir
+    archivos.abrir = lambda ruta: abiertos.append(ruta.name) or f"Abriendo «{ruta.stem}»."
+    try:
+        r = poderes.ejecutar("Rojo, busca el PDF de anemias")
+        assert r.startswith("Encontré «Hematología - Anemias», PDF, en la carpeta Descargas, de hoy"), r
+        assert poderes.ejecutar("abre el 1") == "Abriendo «Hematología - Anemias»." and abiertos == ["Hematología - Anemias.pdf"]
+        r = poderes.ejecutar("¿Dónde están mis archivos de anemias?")
+        assert r.startswith("Encontré 2.") and "AppData" not in r, r
+        assert poderes.ejecutar("Abre el pdf de hemato clase") == "Abriendo «Hemato clase 3»."
+        assert "No encontré cardiologia" in poderes.ejecutar("Busca el PDF de cardiología")
+        assert archivos.preguntar("busca videos de anatomia en youtube") is None
+    finally:
+        archivos.carpetas, archivos.abrir = original, original_abrir
+        shutil.rmtree(raiz, ignore_errors=True)
+
+
 # ---------------------------------------------------------------- correr
 if __name__ == "__main__":
     import io

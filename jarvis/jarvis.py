@@ -89,6 +89,8 @@ Si te preguntan qué puedes hacer, menciona solo lo que tus herramientas permite
 Agenda y Gmail: con el puente de Google puedes crear, mover y borrar eventos y leer Gmail (solo leer: nunca mandar
 ni borrar correos). Para mover o borrar usa mover_evento o borrar_evento: te devuelven una pregunta; léela tal cual
 y espera a que el usuario diga que sí. Si una herramienta dice que falta el puente, díselo (jarvis.bat, opción 15).
+Modos: estudio, examen y buenas noches (herramienta modo). Puedes mirar la pantalla con ver_pantalla, pero SOLO
+si el usuario te lo pide. Puedes buscar archivos por su nombre y abrirlos (buscar_archivos, abrir_archivo).
 No puedes leer mensajes de WhatsApp ni leer PDFs escaneados (fotos de páginas). Sí puedes escribir en Word, crear
 documentos y tablas de Excel. Nunca envíes un WhatsApp sin que el usuario lo confirme. Para preguntas sobre sus
 apuntes, usa la herramienta mis_apuntes."""
@@ -669,7 +671,9 @@ def servir_pantalla(cerebro, voz, boton, candado, abrir=True):
             if self.path == "/estado":
                 if time.time() - cache_apps["cuando"] > 5:      # el archivo se lee cada 5 s, no a cada rato
                     cache_apps.update(cuando=time.time(), lista=apps.conectadas())
-                self._enviar(json.dumps({**ESTADO, "apps": cache_apps["lista"]}).encode(), "application/json")
+                import modos
+                self._enviar(json.dumps({**ESTADO, "apps": cache_apps["lista"], "modo": modos.etiqueta()}).encode(),
+                             "application/json")
             else:
                 self._enviar(html, "text/html; charset=utf-8")
 
@@ -1127,6 +1131,15 @@ def main():
             voz.decir(aviso)
             cambiar(estado="esperando")
     poderes.AVISAR = avisar
+
+    def decir_una_vez(frase):                         # modo estudio: un recordatorio amable, sin repetir
+        print(f"\n📚 {frase}")
+        with candado:
+            cambiar(estado="hablando", tu="📚 Modo estudio", jarvis=frase)
+            voz.decir(frase)
+            cambiar(estado="esperando")
+    import modos
+    modos.DECIR = decir_una_vez
     threading.Thread(target=poderes.vigilar_agenda, daemon=True).start()   # avisos antes de cada evento
     threading.Thread(target=poderes.renovar_accesos, daemon=True).start()  # sin «¿Ejecutar?» al prender
     import estudio

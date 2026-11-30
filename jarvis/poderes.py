@@ -434,6 +434,7 @@ def aviso_que_toca(faltan, antes, ya_avisados):
 def vigilar_agenda():
     """Cada minuto revisa tu calendario y te avisa con voz antes de cada evento (30 y 10 minutos antes)."""
     import time as reloj
+    import modos
     avisados = {}                                    # (evento, inicio) -> minutos ya avisados
     while True:
         try:
@@ -446,7 +447,7 @@ def vigilar_agenda():
                 clave = (titulo, inicio.isoformat())
                 ya = avisados.setdefault(clave, set())
                 m = aviso_que_toca(faltan, antes, ya)
-                if m is not None:
+                if m is not None and not modos.callado():          # después de «buenas noches», hasta las 6
                     ya.update(x for x in antes if x >= m)    # los más lejanos ya no tienen sentido
                     quien = f"{nombre_usuario_corto()}, " if nombre() else ""
                     AVISAR(f"{quien}en {max(1, round(faltan))} minutos tienes {titulo}, "
@@ -765,6 +766,14 @@ def ejecutar(texto: str):
     if respuesta_puente:
         return respuesta_puente
 
+    # Modos (estudio, examen, buenas noches), «¿qué hay en mi pantalla?» y buscar tus archivos
+    import archivos
+    import modos
+    import ojos
+    for respuesta in (modos.preguntar(t), ojos.preguntar(t, texto), archivos.preguntar(t)):
+        if respuesta:
+            return respuesta
+
     # Tus apuntes: "hazme 5 preguntas de hematología", "explícame la anemia según mis apuntes"
     import estudio
     respuesta_estudio = estudio.preguntar(t, texto)
@@ -870,8 +879,7 @@ def ejecutar(texto: str):
         return respuesta_apps
 
     # Focus Flow
-    if "focus" in t or "pomodoro" in t or re.search(r"\b(sesion de estudio|a estudiar|empezar a estudiar|"
-                                                    r"empieza a estudiar|modo estudio)\b", t):
+    if "focus" in t or "pomodoro" in t or re.search(r"\bsesion de estudio\b", t):
         abrir_url(f"{SITIO}/focus-flow/")
         return "Abriendo Focus Flow. A darle con todo."
 

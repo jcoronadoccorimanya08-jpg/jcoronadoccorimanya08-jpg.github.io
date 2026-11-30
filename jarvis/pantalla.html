@@ -181,7 +181,7 @@
         }
         $("ayuda-apps").style.display = e.apps.some((a) => a.hora) ? "none" : "block";
       }
-      $("info").textContent = [e.cerebro, e.voz].filter(Boolean).join(" · ") || "cargando";
+      $("info").textContent = [e.modo, e.cerebro, e.voz].filter(Boolean).join(" · ") || "cargando";
       $("desconectado").style.display = "none";
     } catch {
       document.body.dataset.estado = "apagado";
