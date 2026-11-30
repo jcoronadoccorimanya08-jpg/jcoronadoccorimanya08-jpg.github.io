@@ -12,6 +12,10 @@ Uso:
   python jarvis.py             # fase 3: dices "Hey Jarvis" y te escucha
 """
 
+import os
+os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")   # avisos inofensivos en Windows
+import warnings
+warnings.filterwarnings("ignore")
 import argparse
 import datetime
 import json
