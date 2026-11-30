@@ -25,7 +25,7 @@ AQUI = Path(__file__).parent
 if not os.environ.get("ROJO_PRUEBA"):
     copia = Path(tempfile.mkdtemp(prefix="rojo-prueba-"))
     for f in AQUI.iterdir():
-        if f.suffix in (".py", ".html", ".bat", ".ico", ".txt", ".md") or f.name in ("VERSION", "ARCHIVOS"):
+        if f.suffix in (".py", ".html", ".bat", ".ico", ".txt", ".md", ".gs") or f.name in ("VERSION", "ARCHIVOS"):
             if not f.name.startswith(("clave_", "config", "memoria", "apps.json", "rojo")):
                 shutil.copy(f, copia / f.name)
     entorno = {**os.environ, "ROJO_PRUEBA": "1", "ROJO_ORIGEN": str(AQUI)}
@@ -582,10 +582,241 @@ def lista_de_archivos_y_version_al_dia():
         return
     if not seguidos:
         return
-    seguidos = set(seguidos) - {".gitignore", "VERSION", "pruebas.py"}
+    seguidos = set(seguidos) - {".gitignore", "VERSION", "pruebas.py", "pruebas_puente.js"}
     nuevos = {f.name for f in origen.iterdir() if f.is_file()} & (lista | seguidos)
     assert lista >= seguidos, f"Faltan en ARCHIVOS: {seguidos - lista}"
     assert lista <= nuevos | {"ARCHIVOS"}, f"ARCHIVOS nombra archivos que no existen: {lista - nuevos}"
+
+
+# ---------------------------------------------------------------- puente de Google
+EVENTOS_ENTRE_REAL = poderes.eventos_entre        # otras pruebas los reemplazan: aquí se usan los de verdad
+CREAR_EVENTO_REAL = poderes.crear_evento
+
+
+class PuenteFalso:
+    """Lo que hace puente.gs, simulado en memoria (el puente de verdad se prueba con: node pruebas_puente.js)."""
+
+    def __init__(self, clave="k" * 43):
+        self.eventos, self.hecho, self.siguiente, self.clave = [], [], 1, clave
+
+    def agregar(self, titulo, inicio, todo_el_dia=False, id_=None):
+        ev = {"id": id_ or f"ev{self.siguiente}", "titulo": titulo, "inicio": inicio.isoformat(),
+              "fin": (inicio + datetime.timedelta(hours=1)).isoformat(), "todo_el_dia": todo_el_dia}
+        if todo_el_dia:
+            ev["fecha"] = inicio.date().isoformat()
+        self.siguiente += 1
+        self.eventos.append(ev)
+        return ev
+
+    def __call__(self, url, cuerpo, timeout=30):
+        a = cuerpo["accion"]
+        if a == "configurar":
+            self.hecho.append(("configurar", cuerpo["clave_nueva"], cuerpo.get("groq")))
+            self.clave = cuerpo["clave_nueva"]
+            return {"ok": True}
+        if cuerpo.get("clave") != self.clave:
+            return {"ok": False, "error": "Clave incorrecta."}
+        self.hecho.append((a, {k: v for k, v in cuerpo.items() if k not in ("accion", "clave")}))
+        ahora = datetime.datetime.now().astimezone()
+        desde = datetime.datetime.fromisoformat(cuerpo["desde"]) if cuerpo.get("desde") else ahora - datetime.timedelta(hours=1)
+        hasta = datetime.datetime.fromisoformat(cuerpo["hasta"]) if cuerpo.get("hasta") else \
+            desde + datetime.timedelta(days=cuerpo.get("dias", 120))
+        dentro = sorted((e for e in self.eventos if desde <= datetime.datetime.fromisoformat(e["inicio"]) < hasta),
+                        key=lambda e: datetime.datetime.fromisoformat(e["inicio"]))
+        if a == "hola":
+            return {"ok": True, "version": 1}
+        if a == "contactos":
+            return {"ok": True, "contactos": cuerpo.get("guardar") or {}}
+        if a == "agenda":
+            return {"ok": True, "eventos": dentro}
+        if a == "buscar_evento":
+            palabras = [p for p in poderes.limpiar(cuerpo["buscar"]).split() if len(p) > 2]
+            puntos = [(sum(p in poderes.limpiar(e["titulo"]) for p in palabras), e) for e in dentro]
+            mejor = max([n for n, _ in puntos], default=0)
+            lista = [e for n, e in puntos if n and n == mejor]
+            return {"ok": True, "evento": lista[0], "eventos": lista[:5]} if lista else \
+                {"ok": False, "error": "No encontré ese evento."}
+        if a in ("borrar_evento", "mover_evento"):
+            ev = next((e for e in self.eventos if e["id"] == cuerpo["id"] and e["inicio"] == cuerpo["en"]), None)
+            if not ev:
+                return {"ok": False, "error": "Ese evento ya cambió o ya no está."}
+            if a == "borrar_evento":
+                self.eventos.remove(ev)
+            else:
+                ev["inicio"] = cuerpo["inicio"]
+            return {"ok": True, "evento": ev}
+        if a == "crear_evento":
+            ev = self.agregar(cuerpo["titulo"], datetime.datetime.fromisoformat(cuerpo["inicio"]),
+                              cuerpo.get("todo_el_dia", False))
+            return {"ok": True, "evento": ev}
+        if a == "correos":
+            return {"ok": True, "correos": [
+                {"de": '"UNITEPC" <avisos@u.edu>', "asunto": "Suspensión de clases", "resumen": "Mañana no hay clases."},
+                {"de": "Banco <x@banco.com>", "asunto": "Tu extracto", "resumen": "Adjuntamos tu extracto."},
+            ][: cuerpo.get("max", 5)]}
+        return {"ok": False, "error": f"No conozco «{a}»."}
+
+
+def con_puente(falso):
+    import puente
+    limpiar_config()
+    poderes.guardar_config(puente={"url": "https://script.google.com/macros/s/x/exec", "clave": falso.clave})
+    poderes.eventos_entre, poderes.crear_evento = EVENTOS_ENTRE_REAL, CREAR_EVENTO_REAL
+    puente._cache.clear()
+    puente.PENDIENTE.clear()
+    puente.ELIGIENDO.clear()
+    puente._enviar = falso
+    return puente
+
+
+@prueba
+def puente_sigue_la_redireccion_de_google():
+    import puente
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    guardado = {}
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):                                # Google: el POST responde con una redirección...
+            guardado["cuerpo"] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.send_response(302)
+            self.send_header("Location", "/macros/echo?user_content_key=abc")
+            self.end_headers()
+
+        def do_GET(self):                                 # ...y la respuesta se lee con un GET
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"ok": True, "recibido": guardado["cuerpo"], "ruta": self.path}).encode())
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        r = puente._enviar(f"http://127.0.0.1:{srv.server_port}/macros/s/x/exec", {"accion": "hola", "clave": "k"})
+        assert r == {"ok": True, "recibido": {"accion": "hola", "clave": "k"},
+                     "ruta": "/macros/echo?user_content_key=abc"}, r
+    finally:
+        srv.shutdown()
+
+
+@prueba
+def puente_se_conecta_con_una_clave_al_azar():
+    import puente
+    original = puente._enviar
+    falso = PuenteFalso(clave=None)
+    puente = con_puente(falso)
+    limpiar_config()
+    (Path(gratis.CARPETA) / "clave_groq.txt").write_text("gsk_prueba", encoding="utf-8")
+    try:
+        assert "no parece" in puente.conectar("https://example.com/exec")
+        assert not puente.conectado()
+        assert "opción 15" in poderes.ejecutar("¿Tengo correos nuevos?")
+        assert "opción 15" in poderes.ejecutar("Borra el práctico de mi agenda")
+        url = "https://script.google.com/macros/s/ABC/exec"
+        assert puente.conectar(url).startswith("¡Listo!")
+        _, clave, groq = falso.hecho[0]
+        assert len(clave) >= 40 and groq == "gsk_prueba", falso.hecho
+        assert poderes.config()["puente"] == {"url": url, "clave": clave} and puente.conectado()
+        assert [h[0] for h in falso.hecho[1:]] == ["hola", "contactos"], falso.hecho
+        puente._enviar = lambda url, cuerpo, timeout=30: {"ok": False, "error": "El puente ya tiene dueño."}
+        assert "propiedad CLAVE" in puente.conectar("https://script.google.com/macros/s/OTRO/exec")
+    finally:
+        puente._enviar = original
+
+
+@prueba
+def agenda_por_el_puente_mueve_y_borra_solo_si_confirmas():
+    import puente
+    original = puente._enviar
+    falso = PuenteFalso()
+    con_puente(falso)
+    zona = datetime.datetime.now().astimezone().tzinfo
+    manana = datetime.date.today() + datetime.timedelta(days=1)
+
+    def a_las(dia, h, m=0):
+        return datetime.datetime.combine(dia, datetime.time(h, m), zona)
+    try:
+        # crear: directo, sin darle «Guardar»
+        r = poderes.crear_evento("Práctico de Hematología", manana.isoformat(), "08:00")
+        assert r.startswith("Listo, agendé «Práctico de Hematología» el ") and "8 de la mañana" in r, r
+        assert [e[2] for e in poderes.eventos_entre(manana, 1)] == ["Práctico de Hematología"]
+        assert "Hematología" in poderes.ejecutar("¿Qué tengo mañana?")
+
+        # borrar: primero pregunta; «no» no toca nada
+        r = poderes.ejecutar("Rojo, borra el práctico de hematología de mi agenda")
+        assert r.startswith("¿Borro «Práctico de Hematología», el ") and "Di «sí»" in r, r
+        assert poderes.ejecutar("no") == "Ok, no cambio nada."
+        assert len(falso.eventos) == 1 and not any(h[0] == "borrar_evento" for h in falso.hecho)
+        # si dices otra cosa, la pregunta se olvida: un «sí» después no borra nada
+        poderes.ejecutar("Rojo, elimina el evento de mañana a las 8")
+        poderes.ejecutar("¿Qué hora es?")
+        assert poderes.ejecutar("sí") != "Listo, borré «Práctico de Hematología» de tu agenda."
+        assert len(falso.eventos) == 1
+        r = poderes.ejecutar("Rojo, elimina el evento de mañana a las 8")
+        assert r.startswith("¿Borro «Práctico de Hematología»"), r
+        assert poderes.ejecutar("Sí, bórralo") == "Listo, borré «Práctico de Hematología» de tu agenda."
+        assert falso.eventos == []
+        assert poderes.ejecutar("Borra el evento de cardiología de mi agenda") == "No encontré ese evento en tu agenda."
+
+        # una clase que se repite: se mueve solo la de ese día, y conserva su hora si no dices otra
+        lunes = datetime.date.today() + datetime.timedelta(days=2)
+        primera = falso.agregar("Clase de Anatomía", a_las(lunes, 10), id_="serie")
+        falso.agregar("Clase de Anatomía", a_las(lunes + datetime.timedelta(days=7), 10), id_="serie")
+        r = poderes.ejecutar("Rojo, mueve la clase de anatomía a las 3 de la tarde")
+        assert r.startswith("¿Muevo «Clase de Anatomía» del ") and "a las 3 de la tarde?" in r, r
+        assert poderes.ejecutar("Dale nomás, muévelo") == f"Listo, moví «Clase de Anatomía» al {puente._cuando(primera)[3:]}."
+        horas = sorted(datetime.datetime.fromisoformat(e["inicio"]).strftime("%d %H:%M") for e in falso.eventos)
+        assert horas == sorted([a_las(lunes, 15).strftime("%d %H:%M"),
+                                a_las(lunes + datetime.timedelta(days=7), 10).strftime("%d %H:%M")]), horas
+
+        # dos eventos distintos: pregunta cuál, y entiende «el segundo»
+        falso.eventos.clear()
+        falso.agregar("Práctico de Anatomía", a_las(manana, 8))
+        falso.agregar("Examen de Anatomía", a_las(manana, 14))
+        r = poderes.ejecutar("Borra lo de anatomía de mi agenda")
+        assert r.startswith("Encontré 2: «Práctico de Anatomía»") and "¿Cuál?" in r, r
+        assert poderes.ejecutar("el segundo").startswith("¿Borro «Examen de Anatomía»")
+        assert poderes.ejecutar("sí") == "Listo, borré «Examen de Anatomía» de tu agenda."
+        assert [e["titulo"] for e in falso.eventos] == ["Práctico de Anatomía"]
+
+        # el cerebro (Groq o Claude) usa lo mismo: pregunta y solo cambia con «sí»
+        r = puente.preparar_cambio("mover", "práctico de anatomía", fecha=(manana + datetime.timedelta(days=1)).isoformat())
+        assert r.startswith("¿Muevo «Práctico de Anatomía»") and "8 de la mañana?" in r, r
+        assert puente.confirmar_cambio().startswith("Listo, moví «Práctico de Anatomía»")
+        assert puente.confirmar_cambio() == "No tengo ningún cambio de agenda pendiente."
+
+        # si Google no responde, lo dice (y la agenda usa la dirección iCal, si la tienes)
+        def caido(url, cuerpo, timeout=30):
+            raise OSError("sin internet")
+        puente._enviar = caido
+        puente._cache.clear()
+        assert poderes.eventos_entre(manana, 1) is None
+        assert poderes.ejecutar("Borra el práctico de mi agenda").startswith("No pude hablar con tu cuenta de Google")
+    finally:
+        puente._enviar = original
+        puente.PENDIENTE.clear()
+        puente.ELIGIENDO.clear()
+
+
+@prueba
+def gmail_por_el_puente_solo_lee():
+    import puente
+    original = puente._enviar
+    falso = PuenteFalso()
+    con_puente(falso)
+    try:
+        assert poderes.ejecutar("¿Tengo correos nuevos?") == \
+            "Tienes 2 correos sin leer. 1, de UNITEPC: Suspensión de clases. 2, de Banco: Tu extracto."
+        assert poderes.ejecutar("Léeme el correo de la universidad") == \
+            "Correo de UNITEPC, asunto: Suspensión de clases. Dice: Mañana no hay clases."
+        assert falso.hecho[-1] == ("correos", {"buscar": "universidad in:inbox", "max": 1}), falso.hecho[-1]
+        poderes.ejecutar("¿Hay correos de la universidad?")
+        assert falso.hecho[-1][1]["buscar"] == "universidad newer_than:14d", falso.hecho[-1]
+        assert "(Mañana no hay clases.)" in puente.para_cerebro_correos("")
+        assert {h[0] for h in falso.hecho} == {"correos"}        # solo leer: nunca manda ni borra
+    finally:
+        puente._enviar = original
 
 
 # ---------------------------------------------------------------- correr

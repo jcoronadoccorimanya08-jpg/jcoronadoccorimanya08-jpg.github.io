@@ -128,3 +128,22 @@ Preguntas: «¿cómo van mis apps?», «¿qué me falta en Val Q?», «¿cómo v
   por defecto `Documentos\Rojo Estudio`). «Explícame … según mis apuntes», «resume el PDF de …»,
   «hazme 5 preguntas de …» (examen oral: te pregunta, te corrige y te da tu nota). A Groq solo van los
   pedacitos que tienen que ver con la pregunta. Lo leído queda en `estudio.json` (local).
+- **Word y Excel** (`oficina.py`, versión 28): «escribe en Word: …», «hazme un documento sobre …» (o «… con mis
+  apuntes»), «arma una tabla de …», «anota en Excel: …». Todo se guarda en `Documentos\Rojo`.
+
+## Puente de Google (versión 29, `puente.gs` + `puente.py`)
+
+Un programita que vive en **tu** cuenta de Google (script.google.com) y le da a Rojo tu agenda al instante,
+tu Gmail (solo leer) y hojas de cálculo; también lo usa «Rojo de bolsillo» (el celular). Se conecta con la
+opción 15 de `jarvis.bat`: Rojo copia el código, abre script.google.com y te guía (Implementar → Aplicación web →
+Ejecutar como: Yo → Cualquier usuario). Google mostrará «Google no verificó esta app»: es normal, porque el
+programa es tuyo y no está publicado; se acepta con Configuración avanzada → Ir a Puente de Rojo.
+
+- Agenda: «¿qué tengo mañana?» (al instante), crear eventos sin darle Guardar, «borra el práctico de mi agenda»,
+  «mueve la clase de anatomía al viernes a las 10». Para mover o borrar **siempre pregunta**; solo lo hace si
+  dices «sí». En un evento que se repite (una clase de cada semana) cambia solo el de ese día.
+- Gmail: «¿tengo correos nuevos?», «léeme el correo de la universidad», «resúmeme mis correos». Nunca manda ni
+  borra correos.
+- Seguridad: el puente solo responde a quien tenga la clave secreta que Rojo genera al azar (se guarda solo en
+  `config.json`). Tu clave de Groq queda en las propiedades del script, en tu cuenta; nunca en el código.
+- Pruebas del puente: `node pruebas_puente.js` (Google simulado).

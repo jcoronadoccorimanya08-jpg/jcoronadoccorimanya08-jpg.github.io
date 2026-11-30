@@ -85,10 +85,13 @@ Hablas en español de forma breve, clara y con un toque de humor elegante.
 Tus respuestas se leen en voz alta: no uses listas, emojis, asteriscos ni markdown,
 y responde en una a tres frases salvo que te pidan más.
 Usa las herramientas cuando sirvan; no inventes la hora, la fecha ni lo que recuerdas.
-Si te preguntan qué puedes hacer, menciona solo lo que tus herramientas permiten. No puedes borrar ni
-cambiar eventos de la agenda (solo crearlos, y el usuario les da Guardar), ni leer mensajes de WhatsApp,
-ni leer PDFs escaneados (fotos de páginas). Sí puedes escribir en Word, crear documentos y tablas de Excel. Nunca envíes un
-WhatsApp sin que el usuario lo confirme. Para preguntas sobre sus apuntes, usa la herramienta mis_apuntes."""
+Si te preguntan qué puedes hacer, menciona solo lo que tus herramientas permiten.
+Agenda y Gmail: con el puente de Google puedes crear, mover y borrar eventos y leer Gmail (solo leer: nunca mandar
+ni borrar correos). Para mover o borrar usa mover_evento o borrar_evento: te devuelven una pregunta; léela tal cual
+y espera a que el usuario diga que sí. Si una herramienta dice que falta el puente, díselo (jarvis.bat, opción 15).
+No puedes leer mensajes de WhatsApp ni leer PDFs escaneados (fotos de páginas). Sí puedes escribir en Word, crear
+documentos y tablas de Excel. Nunca envíes un WhatsApp sin que el usuario lo confirme. Para preguntas sobre sus
+apuntes, usa la herramienta mis_apuntes."""
 
 
 # ----------------------------------------------------------------- memoria
@@ -935,6 +938,29 @@ def manejar_estudio():
             return
 
 
+def conectar_puente():
+    """El puente de Google: se pega una vez en tu cuenta (script.google.com) y Rojo se conecta solo."""
+    import subprocess
+    import puente
+    codigo = puente.CARPETA_CODIGO
+    if os.name == "nt":
+        subprocess.run(["powershell", "-NoProfile", "-Command",
+                        f"Get-Content -Raw -Encoding UTF8 '{codigo}' | Set-Clipboard"], capture_output=True)
+        poderes.abrir_url("https://script.new")
+        print("Ya copié el código del puente y te abrí script.google.com con un proyecto nuevo.\n")
+    else:
+        print(f"Copia el código de {codigo} y abre https://script.new\n")
+    print("  1. En el proyecto nuevo: borra todo (Ctrl + A) y pega (Ctrl + V).")
+    print("  2. Guarda (Ctrl + S). De nombre ponle: Puente de Rojo.")
+    print("  3. Arriba a la derecha: Implementar > Nueva implementación > engranaje > Aplicación web.")
+    print("     Ejecutar como: Yo.   Quién tiene acceso: Cualquier usuario.   > Implementar.")
+    print("  4. Google pide permisos: Autorizar acceso > tu cuenta > «Google no verificó esta app» >")
+    print("     Configuración avanzada > Ir a Puente de Rojo > Permitir. (Es tu propio programa, en tu cuenta.)")
+    print("  5. Copia la «URL de la aplicación web» (termina en /exec).\n")
+    url = input("Pega aquí la URL: ").strip()
+    print(puente.conectar(url))
+
+
 def conectar_calendario():
     print("Para que Jarvis lea tu Google Calendar:")
     print("  1. Abre calendar.google.com en la laptop.")
@@ -1025,6 +1051,7 @@ def main():
     p.add_argument("--microfono", action="store_true", help="probar, elegir y calibrar el micrófono")
     p.add_argument("--contactos", action="store_true", help="contactos de WhatsApp")
     p.add_argument("--estudio", action="store_true", help="carpetas de estudio (tus PDFs)")
+    p.add_argument("--puente", action="store_true", help="conectar el puente de Google")
     modo = p.parse_args()
 
     if modo.clave:
@@ -1047,6 +1074,8 @@ def main():
         return manejar_contactos()
     if modo.estudio:
         return manejar_estudio()
+    if modo.puente:
+        return conectar_puente()
 
     global MODELO_IA
     if not modo.texto and rojo_ya_abierto():

@@ -89,6 +89,27 @@ HERRAMIENTAS = [
      "input_schema": {"type": "object", "properties": {"descripcion": {"type": "string"}}, "required": ["descripcion"]}},
     {"name": "anotar_en_excel", "description": "Agrega una fila a la hoja de Excel abierta (o a la última tabla creada).",
      "input_schema": {"type": "object", "properties": {"texto": {"type": "string"}}, "required": ["texto"]}},
+    {"name": "mover_evento", "description": "Prepara mover un evento de la agenda a otra fecha u hora (necesita el "
+                                            "puente de Google). Devuelve una pregunta de confirmación: léela tal cual.",
+     "input_schema": {"type": "object", "properties": {
+         "buscar": {"type": "string", "description": "palabras del título del evento"},
+         "dia": {"type": "string", "description": "fecha AAAA-MM-DD en que está ahora el evento (opcional)"},
+         "fecha": {"type": "string", "description": "nueva fecha AAAA-MM-DD (vacío = la misma)"},
+         "hora": {"type": "string", "description": "nueva hora HH:MM en 24 horas (vacío = la misma)"}},
+         "required": ["buscar"]}},
+    {"name": "borrar_evento", "description": "Prepara borrar un evento de la agenda (necesita el puente de Google). "
+                                             "Devuelve una pregunta de confirmación: léela tal cual.",
+     "input_schema": {"type": "object", "properties": {
+         "buscar": {"type": "string", "description": "palabras del título del evento"},
+         "dia": {"type": "string", "description": "fecha AAAA-MM-DD del evento (opcional)"}},
+         "required": ["buscar"]}},
+    {"name": "confirmar_cambio_agenda", "description": "Hace el cambio de agenda pendiente. SOLO si el usuario acaba de "
+                                                       "decir que sí a la pregunta de confirmación.",
+     "input_schema": {"type": "object", "properties": {}}},
+    {"name": "correos", "description": "Lee Gmail (solo leer): los correos sin leer, o los que coincidan con una búsqueda "
+                                       "de Gmail (por ejemplo «from:universidad» o «examen newer_than:7d»), con un trocito "
+                                       "de cada uno.",
+     "input_schema": {"type": "object", "properties": {"buscar": {"type": "string", "description": "vacío = sin leer"}}}},
     {"name": "cancelar_apagado", "description": "Cancela un apagado programado.",
      "input_schema": {"type": "object", "properties": {}}},
 ]
@@ -129,6 +150,11 @@ class Nube:
                 f"{'reinicia' if reiniciar else 'apaga'} la laptop en {int(minutos) or 1} minutos"),
             "cancelar_apagado": lambda: poderes.ejecutar("cancela el apagado"),
             "cerrar": lambda que: poderes.cerrar(que),
+            "mover_evento": lambda buscar="", fecha="", hora="", dia="":
+                __import__("puente").preparar_cambio("mover", buscar, fecha, hora, dia),
+            "borrar_evento": lambda buscar="", dia="": __import__("puente").preparar_cambio("borrar", buscar, dia=dia),
+            "confirmar_cambio_agenda": lambda: __import__("puente").confirmar_cambio(),
+            "correos": lambda buscar="": __import__("puente").para_cerebro_correos(buscar),
             "escribir_en_word": lambda texto: __import__("oficina").word_escribir(texto),
             "documento_word": lambda tema, con_apuntes=False: __import__("oficina").documento_sobre(tema, con_apuntes),
             "tabla_excel": lambda descripcion: __import__("oficina").tabla_sobre(descripcion),

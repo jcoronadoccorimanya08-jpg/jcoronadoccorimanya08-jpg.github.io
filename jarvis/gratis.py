@@ -76,6 +76,11 @@ class Gratis:
                 f"{'reinicia' if reiniciar else 'apaga'} la laptop en {int(minutos) or 1} minutos"),
             "cancelar_apagado": lambda: poderes.ejecutar("cancela el apagado"),
             "cerrar": lambda que: poderes.cerrar(que),
+            "mover_evento": lambda buscar="", fecha="", hora="", dia="":
+                __import__("puente").preparar_cambio("mover", buscar, fecha, hora, dia),
+            "borrar_evento": lambda buscar="", dia="": __import__("puente").preparar_cambio("borrar", buscar, dia=dia),
+            "confirmar_cambio_agenda": lambda: __import__("puente").confirmar_cambio(),
+            "correos": lambda buscar="": __import__("puente").para_cerebro_correos(buscar),
             "escribir_en_word": lambda texto: __import__("oficina").word_escribir(texto),
             "documento_word": lambda tema, con_apuntes=False: __import__("oficina").documento_sobre(tema, con_apuntes),
             "tabla_excel": lambda descripcion: __import__("oficina").tabla_sobre(descripcion),

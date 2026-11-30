@@ -329,7 +329,14 @@ def poner_musica(que: str):
 
 # ----------------------------------------------------------------- calendario
 def eventos_entre(desde: datetime.date, dias=1):
-    """[(fecha, 'HH:MM' o 'todo el día', nombre, inicio_datetime_o_None)] de tu Google Calendar."""
+    """[(fecha, 'HH:MM' o 'todo el día', nombre, inicio_datetime_o_None)] de tu Google Calendar.
+    Con el puente de Google, al instante; si no, por la dirección iCal (que Google actualiza con retraso)."""
+    import puente
+    if puente.conectado():
+        try:
+            return puente.eventos_entre(desde, dias)
+        except Exception as e:
+            print(f"   (El puente no respondió: {str(e)[:80]}. Uso la dirección iCal.)")
     url = config().get("calendario")
     if not url:
         return None
@@ -383,7 +390,7 @@ def leer_agenda(t: str):
     except Exception:
         return "No pude leer tu calendario. Revisa tu internet."
     if eventos is None:
-        return "Todavía no conectas tu Google Calendar. Ábrelo desde jarvis punto bat, opción 7."
+        return "Todavía no conectas tu Google Calendar: jarvis punto bat, opción 15 (el puente de Google)."
     if not eventos:
         return f"No tienes nada en tu calendario para {cual}. Día libre." if dias == 1 else \
                "No tienes nada en tu calendario esta semana."
@@ -395,7 +402,13 @@ def leer_agenda(t: str):
 
 
 def crear_evento(titulo: str, fecha: str, hora: str = "", duracion_min: int = 60):
-    """Abre Google Calendar con el evento ya escrito; tú solo le das Guardar."""
+    """Con el puente: lo agenda directo. Sin el puente: abre Google Calendar con el evento escrito (tú le das Guardar)."""
+    import puente
+    if puente.conectado():
+        try:
+            return puente.crear_evento(titulo, fecha, hora, duracion_min)
+        except Exception as e:
+            print(f"   (El puente no respondió: {str(e)[:80]}. Te abro Google Calendar.)")
     dia = datetime.date.fromisoformat(fecha)
     if hora:
         inicio = datetime.datetime.combine(dia, datetime.time.fromisoformat(hora))
@@ -744,6 +757,13 @@ def ejecutar(texto: str):
     if m:
         mensaje = original[m.start("msg"):].strip().rstrip(".").strip()
         return whatsapp(m.group("quien"), mensaje[:1].upper() + mensaje[1:])
+
+    # Agenda y Gmail por el puente de Google: «borra el práctico de mi agenda», «mueve la reunión al viernes a
+    # las 10», «sí» (para confirmar), «¿tengo correos nuevos?», «resúmeme mis correos»
+    import puente
+    respuesta_puente = puente.orden(t)
+    if respuesta_puente:
+        return respuesta_puente
 
     # Tus apuntes: "hazme 5 preguntas de hematología", "explícame la anemia según mis apuntes"
     import estudio
