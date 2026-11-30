@@ -76,6 +76,9 @@ class Gratis:
                 f"{'reinicia' if reiniciar else 'apaga'} la laptop en {int(minutos) or 1} minutos"),
             "cancelar_apagado": lambda: poderes.ejecutar("cancela el apagado"),
             "cerrar": lambda que: poderes.cerrar(que),
+            "whatsapp": lambda para, mensaje: poderes.whatsapp(para, mensaje),
+            "enviar_whatsapp": lambda: poderes.enviar_whatsapp(),
+            "guardar_contacto": lambda nombre, numero: poderes.guardar_contacto(nombre, numero),
             "controlar_pc": lambda accion: poderes.controlar_pc(accion),
             "mis_apps": lambda app: __import__("apps").pagos(30) if app == "pagos" else (
                 __import__("apps").resumen(app) if app in __import__("apps").NOMBRES

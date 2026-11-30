@@ -84,7 +84,10 @@ PERSONALIDAD = f"""Eres {ASISTENTE}, el asistente personal de tu usuario, que es
 Hablas en español de forma breve, clara y con un toque de humor elegante.
 Tus respuestas se leen en voz alta: no uses listas, emojis, asteriscos ni markdown,
 y responde en una a tres frases salvo que te pidan más.
-Usa las herramientas cuando sirvan; no inventes la hora, la fecha ni lo que recuerdas."""
+Usa las herramientas cuando sirvan; no inventes la hora, la fecha ni lo que recuerdas.
+Si te preguntan qué puedes hacer, menciona solo lo que tus herramientas permiten. No puedes borrar ni
+cambiar eventos de la agenda (solo crearlos, y el usuario les da Guardar), ni leer mensajes de WhatsApp,
+ni escribir dentro de Word o Excel todavía. Nunca envíes un WhatsApp sin que el usuario lo confirme."""
 
 
 # ----------------------------------------------------------------- memoria
@@ -860,6 +863,38 @@ def probar_microfono():
     print(f"\nListo: guardé este micrófono y la sensibilidad ({sensibilidad}). Abre Rojo y pruébalo.")
 
 
+def manejar_contactos():
+    """Contactos de WhatsApp: se guardan solo en config.json, en tu laptop."""
+    while True:
+        todos = poderes.contactos()
+        print("\nContactos de WhatsApp de Rojo:")
+        for clave, c in sorted(todos.items()):
+            print(f"  - {c['nombre']}: {c['numero']}")
+        if not todos:
+            print("  (ninguno todavía)")
+        print(f"\nWhatsApp que usas: {'de escritorio' if poderes.config().get('whatsapp', 'app') == 'app' else 'WhatsApp Web'}")
+        print("\n  1. Agregar o cambiar un contacto\n  2. Borrar un contacto\n  3. Cambiar: WhatsApp de escritorio / Web\n  Enter. Salir")
+        op = input("\nElige: ").strip()
+        if op == "1":
+            nombre = input("Nombre (como se lo dirás a Rojo, ej.: mamá, Juan, el doc): ").strip()
+            numero = input("Número (ej.: 71234567 o +51987654321): ").strip()
+            print(poderes.guardar_contacto(nombre, numero))
+        elif op == "2":
+            clave = poderes.nombre_contacto(input("¿A quién borro?: "))
+            if clave in todos:
+                todos.pop(clave)
+                poderes.guardar_config(contactos=todos)
+                print("Borrado.")
+            else:
+                print("No lo encontré.")
+        elif op == "3":
+            nuevo = "web" if poderes.config().get("whatsapp", "app") == "app" else "app"
+            poderes.guardar_config(whatsapp=nuevo)
+            print("Listo: ahora uso " + ("WhatsApp Web (en Chrome)." if nuevo == "web" else "WhatsApp de escritorio."))
+        else:
+            return
+
+
 def conectar_calendario():
     print("Para que Jarvis lea tu Google Calendar:")
     print("  1. Abre calendar.google.com en la laptop.")
@@ -948,6 +983,7 @@ def main():
     p.add_argument("--claude", action="store_true", help="conectar Claude como cerebro en la nube")
     p.add_argument("--groq", action="store_true", help="conectar Groq, cerebro gratis en la nube")
     p.add_argument("--microfono", action="store_true", help="probar, elegir y calibrar el micrófono")
+    p.add_argument("--contactos", action="store_true", help="contactos de WhatsApp")
     modo = p.parse_args()
 
     if modo.clave:
@@ -966,6 +1002,8 @@ def main():
         return gratis.guardar_clave()
     if modo.microfono:
         return probar_microfono()
+    if modo.contactos:
+        return manejar_contactos()
 
     global MODELO_IA
     if not modo.texto and rojo_ya_abierto():

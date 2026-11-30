@@ -29,6 +29,7 @@ echo  9. Tu nombre, tu ciudad y encender Jarvis con la laptop
 echo 10. Conectar Claude (cerebro de pago, el mas inteligente)
 echo 11. Conectar Groq (cerebro inteligente GRATIS)
 echo 12. Probar y calibrar el microfono
+echo 13. Contactos de WhatsApp
 echo.
 set /p op=Elige un numero: 
 if "%op%"=="1" python jarvis.py --texto
@@ -43,4 +44,5 @@ if "%op%"=="9" python jarvis.py --inicio
 if "%op%"=="10" python jarvis.py --claude
 if "%op%"=="11" python jarvis.py --groq
 if "%op%"=="12" python jarvis.py --microfono
+if "%op%"=="13" python jarvis.py --contactos
 pause

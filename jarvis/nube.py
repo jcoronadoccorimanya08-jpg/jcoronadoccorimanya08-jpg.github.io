@@ -63,6 +63,15 @@ HERRAMIENTAS = [
      "input_schema": {"type": "object", "properties": {"accion": {"type": "string", "enum": [
          "minimizar_todo", "captura_pantalla", "bloquear", "subir_volumen", "bajar_volumen", "silenciar",
          "pausar_musica", "siguiente_cancion", "cancion_anterior", "cerrar_lo_ultimo"]}}, "required": ["accion"]}},
+    {"name": "whatsapp", "description": "Deja un mensaje de WhatsApp escrito para un contacto (NO lo envía). "
+                                        "Después el usuario dice «envíalo».",
+     "input_schema": {"type": "object", "properties": {"para": {"type": "string", "description": "a quién: mamá, Juan..."},
+                                                       "mensaje": {"type": "string"}}, "required": ["para", "mensaje"]}},
+    {"name": "enviar_whatsapp", "description": "Envía el mensaje de WhatsApp que se dejó listo. Solo si el usuario lo confirma.",
+     "input_schema": {"type": "object", "properties": {}}},
+    {"name": "guardar_contacto", "description": "Guarda el número de WhatsApp de un contacto.",
+     "input_schema": {"type": "object", "properties": {"nombre": {"type": "string"}, "numero": {"type": "string"}},
+                      "required": ["nombre", "numero"]}},
     {"name": "cancelar_apagado", "description": "Cancela un apagado programado.",
      "input_schema": {"type": "object", "properties": {}}},
 ]
@@ -103,6 +112,9 @@ class Nube:
                 f"{'reinicia' if reiniciar else 'apaga'} la laptop en {int(minutos) or 1} minutos"),
             "cancelar_apagado": lambda: poderes.ejecutar("cancela el apagado"),
             "cerrar": lambda que: poderes.cerrar(que),
+            "whatsapp": lambda para, mensaje: poderes.whatsapp(para, mensaje),
+            "enviar_whatsapp": lambda: poderes.enviar_whatsapp(),
+            "guardar_contacto": lambda nombre, numero: poderes.guardar_contacto(nombre, numero),
             "controlar_pc": lambda accion: poderes.controlar_pc(accion),
             "mis_apps": lambda app: __import__("apps").pagos(30) if app == "pagos" else (
                 __import__("apps").resumen(app) if app in __import__("apps").NOMBRES

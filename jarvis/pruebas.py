@@ -176,6 +176,49 @@ def saludo_corto():
     assert s.endswith("¿Qué vamos a avanzar hoy?") and "entre" not in s, s
 
 
+@prueba
+def avisos_de_agenda_no_se_saltan():
+    assert poderes.aviso_que_toca(29.5, [30, 10], set()) == 30
+    assert poderes.aviso_que_toca(29.5, [30, 10], {30, 10}) is None
+    assert poderes.aviso_que_toca(8, [30, 10], set()) == 10          # se pasó el de 30: avisa con el de 10
+    assert poderes.aviso_que_toca(45, [30, 10], set()) is None
+    assert poderes.aviso_que_toca(-2, [30, 10], set()) is None       # ya empezó
+
+
+@prueba
+def whatsapp_deja_el_mensaje_listo_y_solo_envia_si_lo_confirmas():
+    limpiar_config()
+    poderes.EN_WINDOWS = True
+    abiertos = []
+    os.startfile = lambda u: abiertos.append(u)
+    assert poderes.normalizar_numero("71234567") == "+59171234567"
+    assert poderes.normalizar_numero("987 654 321") == "+51987654321"
+    assert poderes.normalizar_numero("+51 987654321") == "+51987654321"
+    assert poderes.normalizar_numero("123") is None
+    r = poderes.ejecutar("Guarda el número de mi mamá: 71234567")
+    assert "guardé a Mamá" in r, r
+    r = poderes.ejecutar("Rojo, mándale a mi mamá que ya salí de la U, llego en 20 minutos.")
+    assert "¿Lo envío?" in r and "«Ya salí de la U, llego en 20 minutos»" in r, r
+    url = abiertos[-1]
+    assert url.startswith("whatsapp://send?phone=59171234567&text=") and "sal%C3%AD" in url, url
+    r = poderes.ejecutar("Dile a mamita que compre pan")          # parecido a «mamá»: lo encuentra
+    assert "para Mamá" in r, r
+    r = poderes.ejecutar("mándale a Pedro que mañana no hay clases")
+    assert "No tengo guardado el número de Pedro" in r and abiertos[-1].startswith("whatsapp://send?text="), r
+    assert poderes.numero_legible("+59171234567") == "+591 7123 4567"
+    assert poderes.numero_legible("+51987654321") == "+51 987 654 321"
+    # «envíalo»: solo aprieta Enter si la ventana de WhatsApp quedó al frente
+    teclas = []
+    poderes.tecla_combinada = lambda *c: teclas.append(c) or True
+    poderes.ventanas = lambda: [(7, "WhatsApp"), (2, "Rojo")]
+    import ctypes
+    ctypes.windll = types.SimpleNamespace(user32=types.SimpleNamespace(SetForegroundWindow=lambda h: True,
+                                                                       GetForegroundWindow=lambda: 7))
+    poderes.ejecutar("mándale a mi mamá que ya llegué")
+    assert poderes.ejecutar("Envíalo") .startswith("Enviado") and (0x0D,) in teclas
+    assert "No tengo ningún mensaje listo" in poderes.ejecutar("envíalo")     # no se envía dos veces
+
+
 # ---------------------------------------------------------------- oído y voz
 @prueba
 def filtro_de_ruido():

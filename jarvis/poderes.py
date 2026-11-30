@@ -54,6 +54,16 @@ def limpiar(texto: str) -> str:
     return re.sub(r"[^\w\s:]", " ", t).strip()
 
 
+def alinear(texto: str) -> str:
+    """Como limpiar(), pero sin cambiar el largo: sirve para recortar lo dicho tal cual (con tildes)."""
+    salida = []
+    for c in texto:
+        base = unicodedata.normalize("NFD", c.lower())
+        base = "".join(x for x in base if unicodedata.category(x) != "Mn")[:1] or " "
+        salida.append(base if (base.isalnum() or base.isspace() or base in ":_") else " ")
+    return "".join(salida)
+
+
 def leer_url(url, timeout=10):
     with urllib.request.urlopen(urllib.request.Request(url, headers=NAVEGADOR), timeout=timeout) as r:
         return r.read()
@@ -377,10 +387,18 @@ def crear_evento(titulo: str, fecha: str, hora: str = "", duracion_min: int = 60
     return f"Te abrí Google Calendar con «{titulo}» {cuando}. Revisa y dale Guardar."
 
 
+def aviso_que_toca(faltan, antes, ya_avisados):
+    """Con cuántos minutos avisar ahora (o None). Si se pasó el de 30, igual avisa con el de 10."""
+    for m in sorted(antes):                          # del más cercano al más lejano
+        if 0 < faltan <= m:
+            return None if m in ya_avisados else m
+    return None
+
+
 def vigilar_agenda():
-    """Cada 5 minutos revisa tu calendario y te avisa con voz antes de cada evento."""
+    """Cada minuto revisa tu calendario y te avisa con voz antes de cada evento (30 y 10 minutos antes)."""
     import time as reloj
-    avisados = set()
+    avisados = {}                                    # (evento, inicio) -> minutos ya avisados
     while True:
         try:
             antes = config().get("aviso_minutos", [30, 10])
@@ -389,16 +407,17 @@ def vigilar_agenda():
                 if inicio is None:
                     continue
                 faltan = (inicio - ahora).total_seconds() / 60
-                for m in antes:
-                    clave = (titulo, inicio.isoformat(), m)
-                    if m - 5 < faltan <= m and clave not in avisados:
-                        avisados.add(clave)
-                        quien = f"{nombre_usuario_corto()}, " if nombre() else ""
-                        AVISAR(f"{quien}en {round(faltan)} minutos tienes {titulo}, "
-                               f"a las {hora_hablada(h)}.")
+                clave = (titulo, inicio.isoformat())
+                ya = avisados.setdefault(clave, set())
+                m = aviso_que_toca(faltan, antes, ya)
+                if m is not None:
+                    ya.update(x for x in antes if x >= m)    # los más lejanos ya no tienen sentido
+                    quien = f"{nombre_usuario_corto()}, " if nombre() else ""
+                    AVISAR(f"{quien}en {max(1, round(faltan))} minutos tienes {titulo}, "
+                           f"a las {hora_hablada(h)}.")
         except Exception as e:
             print(f"   (No pude revisar la agenda: {e})")
-        reloj.sleep(300)
+        reloj.sleep(60)
 
 
 def nombre_usuario_corto():
@@ -560,10 +579,148 @@ def abrir(que: str):
     return None
 
 
+# ----------------------------------------------------------------- WhatsApp
+WHATSAPP = {"preparado": 0.0, "para": ""}          # el último mensaje que Rojo dejó listo
+
+
+def normalizar_numero(texto: str):
+    """'71234567' -> '+59171234567' (Bolivia), '987654321' -> '+51987654321' (Perú). None si no parece un número."""
+    digitos = re.sub(r"\D", "", texto or "")
+    if len(digitos) == 11 and digitos.startswith(("591", "51")):
+        return "+" + digitos
+    if len(digitos) == 8 and digitos[0] in "67":
+        return "+591" + digitos
+    if len(digitos) == 9 and digitos[0] == "9":
+        return "+51" + digitos
+    if texto.strip().startswith("+") and 10 <= len(digitos) <= 15:
+        return "+" + digitos
+    return None
+
+
+def numero_legible(numero: str) -> str:
+    """'+59171234567' -> '+591 7123 4567'; '+51987654321' -> '+51 987 654 321'."""
+    if numero.startswith("+591") and len(numero) == 12:
+        return f"+591 {numero[4:8]} {numero[8:]}"
+    if numero.startswith("+51") and len(numero) == 12:
+        return f"+51 {numero[3:6]} {numero[6:9]} {numero[9:]}"
+    return numero
+
+
+def contactos():
+    return config().get("contactos", {})
+
+
+def nombre_contacto(texto: str) -> str:
+    t = limpiar(texto)
+    t = re.sub(r"^(a|al|para|de)\s+", "", t)
+    t = re.sub(r"^(mi|mis)\s+", "", t)
+    return t.strip()
+
+
+def nombre_bonito(texto: str) -> str:
+    """'mi Mamá:' -> 'Mamá' (como lo dijiste, sin «mi», «a», «para»)."""
+    t = re.sub(r"^\s*((a|al|para|de)\s+)?((mi|mis)\s+)?", "", texto.strip(), flags=re.IGNORECASE)
+    t = t.strip(" .,:;¿?¡!")
+    return t[:1].upper() + t[1:]
+
+
+def guardar_contacto(nombre: str, numero: str):
+    numero_ok = normalizar_numero(numero)
+    clave = nombre_contacto(nombre)
+    if not numero_ok or not clave:
+        return "No entendí bien el número. Dímelo con todos sus dígitos, por ejemplo: guarda el número de mi mamá, 71234567."
+    todos = contactos()
+    todos[clave] = {"nombre": nombre_bonito(nombre), "numero": numero_ok}
+    guardar_config(contactos=todos)
+    return f"Listo, guardé a {nombre_bonito(nombre)} con el número {numero_legible(numero_ok)}."
+
+
+def buscar_contacto(nombre: str):
+    import difflib
+    clave = nombre_contacto(nombre)
+    todos = contactos()
+    if clave in todos:
+        return todos[clave]
+    parecidos = [k for k in todos if clave and (k.startswith(clave) or clave.startswith(k))]
+    if len(parecidos) == 1:
+        return todos[parecidos[0]]
+    cercano = difflib.get_close_matches(clave, list(todos), n=1, cutoff=0.75)
+    return todos[cercano[0]] if cercano else None
+
+
+def abrir_whatsapp(numero, mensaje):
+    texto = urllib.parse.quote(mensaje)
+    telefono = (numero or "").lstrip("+")
+    app = f"whatsapp://send?phone={telefono}&text={texto}" if telefono else f"whatsapp://send?text={texto}"
+    web = (f"https://web.whatsapp.com/send?phone={telefono}&text={texto}" if telefono
+           else f"https://web.whatsapp.com/send?text={texto}")
+    if config().get("whatsapp", "app") == "app" and EN_WINDOWS:
+        try:
+            os.startfile(app)                        # WhatsApp de escritorio
+            return
+        except OSError:
+            pass
+    abrir_url(web, ventana_nueva=True, titulo="WhatsApp")
+
+
+def whatsapp(para: str, mensaje: str):
+    """Deja el mensaje escrito en WhatsApp. NO lo envía solo: tú dices «envíalo» o le das Enter."""
+    import time as reloj
+    mensaje = (mensaje or "").strip()
+    if not mensaje:
+        return "¿Qué le digo?"
+    contacto = buscar_contacto(para) if para else None
+    abrir_whatsapp(contacto["numero"] if contacto else None, mensaje)
+    WHATSAPP.update(preparado=reloj.time(), para=contacto["nombre"] if contacto else "")
+    if contacto:
+        return f"Te dejé el mensaje para {contacto['nombre']}: «{mensaje}». ¿Lo envío? Dime «envíalo»."
+    quien = nombre_bonito(para) if para else ""
+    return (f"No tengo guardado el número de {quien or 'esa persona'}: te abrí WhatsApp con el mensaje para que elijas "
+            f"a quién. Para la próxima, dime: guarda el número de {quien or 'tu contacto'}, y el número.")
+
+
+def enviar_whatsapp():
+    """Envía el mensaje que Rojo dejó listo hace poco (aprieta Enter en la ventana de WhatsApp)."""
+    import time as reloj
+    if reloj.time() - WHATSAPP["preparado"] > 300:
+        return "No tengo ningún mensaje listo para enviar. Primero dime a quién y qué le escribo."
+    if not EN_WINDOWS:
+        return "Eso solo funciona en Windows."
+    import ctypes
+    ventana = next(((h, t) for h, t in ventanas() if "whatsapp" in t.lower() and not es_de_rojo(t)), None)
+    if not ventana:
+        return "No encuentro la ventana de WhatsApp abierta. Dale Enter tú, por favor."
+    user32 = ctypes.windll.user32
+    tecla_combinada(0x12)                            # un toque de Alt: Windows deja pasar la ventana al frente
+    user32.SetForegroundWindow(ventana[0])
+    reloj.sleep(0.4)
+    if user32.GetForegroundWindow() != ventana[0]:
+        return "No pude poner WhatsApp al frente. Dale Enter tú, por favor."
+    tecla_combinada(0x0D)                            # Enter
+    WHATSAPP["preparado"] = 0.0
+    return f"Enviado{' a ' + WHATSAPP['para'] if WHATSAPP['para'] else ''}."
+
+
 # ----------------------------------------------------------------- el reconocedor
 def ejecutar(texto: str):
     """Si la frase es una orden conocida, la cumple y devuelve lo que Jarvis dice."""
     t = limpiar(texto)
+
+    # WhatsApp: "mándale a mi mamá que ya salí", "envíalo", "guarda el número de mi mamá: 71234567"
+    if re.fullmatch(r"(rojo\s+)?(si\s+)?(envialo|mandalo|envia(lo)? ya|si envia|dale enviar|enviar mensaje)", t):
+        return enviar_whatsapp()
+    original = unicodedata.normalize("NFC", texto)
+    alineado = alinear(original)                      # mismo largo que lo que dijiste: así se copia igualito
+    m = re.search(r"\bguarda(r|me)?\s+(el\s+)?(numero|contacto|celular|telefono)\s+de\s+(?P<quien>.+?)\s*:?\s*"
+                  r"(es\s+)?(?P<num>\+?\d[\d\s-]{6,}\d)\W*$", alineado)
+    if m:
+        return guardar_contacto(original[m.start("quien"):m.end("quien")], m.group("num"))
+    m = re.search(r"\b(mandale|manda|enviale|envia|escribele|escribe|dile)\s+(un\s+)?(mensaje\s+|whatsapp\s+|wasap\s+|wsp\s+)?"
+                  r"(a|al|para)\s+(?P<quien>.+?)\s+(por (whatsapp|wasap)\s+)?(que|diciendo|dile que|:)\s*(?P<msg>\S.*)$",
+                  alineado)
+    if m:
+        mensaje = original[m.start("msg"):].strip().rstrip(".").strip()
+        return whatsapp(m.group("quien"), mensaje[:1].upper() + mensaje[1:])
 
     # Recordatorios: "recuérdame en 20 minutos sacar la ropa"
     if "recuerdame" in t or "avisame" in t:
