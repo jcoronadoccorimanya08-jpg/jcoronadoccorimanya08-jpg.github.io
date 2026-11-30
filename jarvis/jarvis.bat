@@ -1,4 +1,5 @@
 @echo off
+if exist "%~f0.nuevo" ( move /y "%~f0.nuevo" "%~f0" >nul & "%~f0" %* & exit /b )
 chcp 65001 >nul
 cd /d "%~dp0"
 rem Quita la marca de "descargado de internet" para que Windows no pregunte "Ejecutar" al prender
@@ -11,6 +12,7 @@ if not exist .venv (
   pause & exit /b 1
 )
 call .venv\Scripts\activate.bat
+python actualizar.py
 echo Revisando que todo este al dia...
 pip install -q -r requirements.txt >nul 2>nul
 pip install -q --no-deps openwakeword >nul 2>nul
@@ -26,6 +28,7 @@ echo  8. Crear el icono de Jarvis en el escritorio
 echo  9. Tu nombre, tu ciudad y encender Jarvis con la laptop
 echo 10. Conectar Claude (cerebro de pago, el mas inteligente)
 echo 11. Conectar Groq (cerebro inteligente GRATIS)
+echo 12. Probar y calibrar el microfono
 echo.
 set /p op=Elige un numero: 
 if "%op%"=="1" python jarvis.py --texto
@@ -39,4 +42,5 @@ if "%op%"=="8" call crear_icono.bat
 if "%op%"=="9" python jarvis.py --inicio
 if "%op%"=="10" python jarvis.py --claude
 if "%op%"=="11" python jarvis.py --groq
+if "%op%"=="12" python jarvis.py --microfono
 pause

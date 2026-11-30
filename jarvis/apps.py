@@ -191,3 +191,18 @@ def preguntar(t: str):
     if re.search(r"\bmi racha\b|\bcomo va mi racha\b", t):
         return resumen_todas()
     return None
+
+
+def conectadas():
+    """Para la pantalla: cada app y la hora de su último resumen ('' si nunca le habló a Rojo)."""
+    todo = _leer()
+    lista = []
+    for app, nombre in NOMBRES.items():
+        recibido = (todo.get(f"{app}:widget") or {}).get("recibido", "")
+        try:
+            cuando = datetime.datetime.fromisoformat(recibido)
+            hora = f"{cuando:%H:%M}" if cuando.date() == datetime.date.today() else f"{cuando:%d/%m}"
+        except ValueError:
+            hora = ""
+        lista.append({"app": nombre, "hora": hora})
+    return lista

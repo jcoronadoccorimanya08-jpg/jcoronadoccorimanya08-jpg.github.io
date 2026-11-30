@@ -8,3 +8,7 @@ clave_claude.txt
 clave_groq.txt
 apps.json
 perfil_chrome/
+rojo.log
+rojo.anterior.log
+*.nuevo
+*.bajando

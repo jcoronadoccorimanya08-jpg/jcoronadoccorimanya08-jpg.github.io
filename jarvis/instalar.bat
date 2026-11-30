@@ -1,4 +1,5 @@
 @echo off
+if exist "%~f0.nuevo" ( move /y "%~f0.nuevo" "%~f0" >nul & "%~f0" %* & exit /b )
 chcp 65001 >nul
 cd /d "%~dp0"
 set "PATH=%PATH%;%LOCALAPPDATA%\Programs\Ollama;%LOCALAPPDATA%\Programs\Python\Launcher"

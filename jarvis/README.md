@@ -98,3 +98,23 @@ de Rojo: una página de internet no puede mandarle nada.
 
 Preguntas: «¿cómo van mis apps?», «¿qué me falta en Val Q?», «¿cómo va Bitácora?», «¿cuánto gasté hoy?»,
 «¿qué pagos tengo esta semana?», «¿cuánto estudié hoy?», «¿cómo va mi diario?».
+
+## Versión 22: más estable, más rápido y se actualiza solo
+
+- **Se actualiza solo** (`actualizar.py`): al prender, mira en GitHub si `VERSION` subió y baja los archivos de
+  `ARCHIVOS` (todo o nada; nunca toca claves, `config.json`, `memoria.json`, `apps.json`, voces ni registros).
+  Un `.bat` no se cambia mientras corre: queda como `.bat.nuevo` y se cambia solo la próxima vez que se abre.
+- **No se cae**: si falla el micrófono, el parlante o internet, avisa y sigue. Con Groq no espera a Ollama.
+- **Oído**: uno liviano en la laptop busca «Rojo» al comienzo de la frase; la frase la transcribe Groq
+  (Whisper grande). Filtra el «ruido inventado» de Whisper. Opción 12: probar y calibrar el micrófono.
+- **Voz por frases**: empieza a hablar mientras prepara el resto.
+- **Pantalla**: versión, barra del micrófono, lo que oyó y qué apps le hablan.
+- **Registro**: todo queda en `rojo.log` (solo en la laptop) para revisar qué pasó.
+
+## Antes de publicar un cambio (para quien mantenga Rojo)
+
+1. `python pruebas.py` (corre sin micrófono ni internet, en una copia temporal): todas deben pasar.
+2. Sube el número de `VERSION` (si no, el actualizador no baja nada).
+3. Si agregas o quitas un archivo, actualiza `ARCHIVOS` (la prueba lo revisa).
+4. Nunca subas claves ni datos: `.gitignore` bloquea `clave_*.txt`, `config.json`, `memoria.json`, `apps.json`
+   y los registros.

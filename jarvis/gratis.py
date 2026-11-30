@@ -11,6 +11,7 @@ dices a Jarvis y tus recuerdos viajan a Groq.
 
 import datetime
 import json
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -82,6 +83,7 @@ class Gratis:
             "buscar_en_internet": lambda consulta: "\n".join(poderes.buscar_web(consulta)) or "Sin resultados.",
         }
         self.mensajes = []
+        self.pensar_corto = True
 
     def _sistema(self):
         quien = poderes.nombre() or "el usuario"
@@ -100,8 +102,18 @@ class Gratis:
             self.mensajes = []
         self.mensajes.append({"role": "user", "content": texto})
         for _ in range(6):
-            r = pedir("/chat/completions", {"model": modelo(), "messages": [self._sistema(), *self.mensajes],
-                                            "tools": HERRAMIENTAS, "max_tokens": 1024})
+            pedido = {"model": modelo(), "messages": [self._sistema(), *self.mensajes],
+                      "tools": HERRAMIENTAS, "max_tokens": 1024}
+            if modelo().startswith("openai/gpt-oss") and self.pensar_corto:
+                pedido["reasoning_effort"] = "low"          # piensa corto: responde más rápido
+            try:
+                r = pedir("/chat/completions", pedido)
+            except urllib.error.HTTPError as e:
+                if e.code != 400 or "reasoning_effort" not in pedido:
+                    raise
+                self.pensar_corto = False                    # este modelo no lo acepta: sin eso
+                pedido.pop("reasoning_effort")
+                r = pedir("/chat/completions", pedido)
             msg = r["choices"][0]["message"]
             llamadas = msg.get("tool_calls") or []
             guardado = {"role": "assistant", "content": msg.get("content") or ""}
@@ -170,19 +182,31 @@ def transcribir(audio_16k, idioma="es", pista=""):
         w.setsampwidth(2)
         w.setframerate(16000)
         w.writeframes(pcm)
+    for modelo_voz in ("whisper-large-v3-turbo", "whisper-large-v3"):
+        texto, probar_otro = _transcribir(clave, wav.getvalue(), modelo_voz, idioma, pista)
+        if texto is not None or not probar_otro:
+            return texto
+    return None
+
+
+def _transcribir(clave, wav_bytes, modelo_voz, idioma, pista):
+    import uuid
     limite = uuid.uuid4().hex
-    campos = {"model": "whisper-large-v3-turbo", "language": idioma, "response_format": "json",
+    campos = {"model": modelo_voz, "language": idioma, "response_format": "json",
               "temperature": "0", "prompt": pista}
     cuerpo = b"".join(f"--{limite}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode()
                       for k, v in campos.items() if v)
     cuerpo += (f"--{limite}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voz.wav\"\r\n"
-               f"Content-Type: audio/wav\r\n\r\n").encode() + wav.getvalue() + f"\r\n--{limite}--\r\n".encode()
+               f"Content-Type: audio/wav\r\n\r\n").encode() + wav_bytes + f"\r\n--{limite}--\r\n".encode()
     pedido = urllib.request.Request(URL + "/audio/transcriptions", data=cuerpo, method="POST", headers={
         "Authorization": f"Bearer {clave}", "Content-Type": f"multipart/form-data; boundary={limite}",
         "User-Agent": "jarvis-local"})
     try:
-        with urllib.request.urlopen(pedido, timeout=15) as r:
-            return (json.loads(r.read()).get("text") or "").strip()
+        with urllib.request.urlopen(pedido, timeout=10) as r:
+            return (json.loads(r.read()).get("text") or "").strip(), False
+    except urllib.error.HTTPError as e:
+        print(f"   (Groq no pudo transcribir con {modelo_voz}: {e.code})")
+        return None, e.code in (400, 404)          # ese modelo ya no existe: probar el otro
     except Exception as e:
-        print(f"   (Groq no pudo transcribir: {str(e)[:80]}. Uso el oído de la laptop.)")
-        return None
+        print(f"   (Groq no pudo transcribir: {str(e)[:80]})")
+        return None, False                         # sin internet: el oído de la laptop

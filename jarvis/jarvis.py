@@ -30,6 +30,10 @@ import poderes
 
 # ----------------------------------------------------------------- ajustes
 CARPETA = Path(__file__).parent
+try:
+    VERSION = (CARPETA / "VERSION").read_text(encoding="utf-8").strip()
+except OSError:
+    VERSION = "?"
 MODELO_IA = poderes.config().get("modelo_local", "qwen3:8b")          # cámbialo por "llama3.2:3b" si tu laptop va lenta
 MODELO_OIDO = poderes.config().get("oido", "small")   # "medium" entiende mejor pero es más lento
 VOZ = "es_MX-ald-medium"          # voz de hombre. Otras: "es_ES-davefx-medium" (España, hombre)
@@ -187,6 +191,7 @@ class Cerebro:
     def __init__(self):
         import ollama
         self.ollama = ollama
+        self.local_listo = False                      # Ollama: respaldo cuando no hay internet
         self.historial = []
         self.nube = None
         import nube
@@ -251,6 +256,9 @@ class Cerebro:
             texto = (f"{texto}\n\nResultados de internet:\n- " + "\n- ".join(resultados)
                      + "\n\nResponde con lo que dicen estos resultados, en dos o tres frases. "
                        "Si no alcanza, dilo. No inventes.")
+        if not self.local_listo:
+            return ("No me pude conectar a mi cerebro en la nube, y el de la laptop todavía no está listo. "
+                    "Revisa el internet y vuelve a preguntarme.")
         self.historial.append({"role": "user", "content": texto})
         self.historial = self.historial[-20:]          # memoria corta: últimos 20 mensajes
         for _ in range(5):                              # hasta 5 rondas de herramientas
@@ -347,25 +355,96 @@ class Voz:
                   self.piper.synthesize(texto, SynthesisConfig(length_scale=VELOCIDAD_VOZ))]
         return self.np.concatenate(trozos), self.piper.config.sample_rate
 
-    def decir(self, texto: str):
-        if not texto:
-            return
-        audio = None
+    def _sintetizar(self, texto):
+        """Texto -> (audio, frecuencia). Si la voz de internet falla, la de la laptop."""
         if self.motor in ("edge", "eleven"):
             try:
-                audio = self._edge(texto) if self.motor == "edge" else self._eleven(texto)
+                return self._edge(texto) if self.motor == "edge" else self._eleven(texto)
             except Exception as e:
                 aviso = "se acabaron los créditos o " if self.motor == "eleven" else ""
                 print(f"   (La voz {self.nombre} falló: {aviso}{str(e)[:80]}. Uso la voz local.)")
-        if audio is None:
-            audio = self._piper(texto)
-        self.sd.play(*audio)
-        self.sd.wait()
+        return self._piper(texto)
+
+    def decir(self, texto: str):
+        """Habla frase por frase: mientras suena una, ya prepara la siguiente (así empieza a hablar antes)."""
+        partes = trocear(texto)
+        if not partes:
+            return
+        from concurrent.futures import ThreadPoolExecutor
+        try:
+            with ThreadPoolExecutor(max_workers=1) as fondo:
+                siguiente = fondo.submit(self._sintetizar, partes[0])
+                for i in range(len(partes)):
+                    audio = siguiente.result()
+                    if i + 1 < len(partes):
+                        siguiente = fondo.submit(self._sintetizar, partes[i + 1])
+                    self.sd.play(*audio)
+                    self.sd.wait()
+        except Exception as e:
+            print(f"   (No pude hablar por el parlante: {str(e)[:80]})")
+
+
+def trocear(texto: str, largo=220):
+    """Parte la respuesta en frases para empezar a hablar al toque (las muy cortas van juntas)."""
+    frases = re.split(r"(?<=[.!?;:])\s+", (texto or "").strip())
+    partes, actual = [], ""
+    for frase in frases:
+        if not frase:
+            continue
+        if actual and len(actual) + len(frase) + 1 > largo:
+            partes.append(actual)
+            actual = frase
+        elif not actual and len(frase) < 40:
+            actual = frase
+        else:
+            actual = f"{actual} {frase}".strip()
+        if len(actual) >= 40 and not partes:              # la primera sale apenas tiene sentido
+            partes.append(actual)
+            actual = ""
+    if actual:
+        partes.append(actual)
+    return partes
 
 
 # ----------------------------------------------------------------- oído
 PISTA = "Conversación en español de Bolivia con Rojo, el asistente. Rojo, ¿qué hora es? Pon música, cierra eso, minimiza todo."
 VARIANTES_ROJO = {"rojo", "roja", "rojos", "rojito", "rocho", "roho", "rolo", "rojó"}
+
+
+def microfono():
+    """El micrófono elegido en jarvis.bat (opción 12), o None para el de Windows por defecto."""
+    nombre = poderes.config().get("microfono")
+    if not nombre:
+        return None
+    try:
+        import sounddevice as sd
+        for i, d in enumerate(sd.query_devices()):
+            if d["name"] == nombre and d["max_input_channels"] > 0:
+                return i
+    except Exception:
+        pass
+    return None
+
+
+def nivel(energia, umbral):
+    """Para el medidor de la pantalla: 0 a 100 (50 = justo en el límite para que te oiga)."""
+    cambiar(nivel=int(min(100, 50 * energia / max(umbral, 1e-6))))
+
+
+RUIDO_INVENTADO = ("gracias por ver", "suscribete", "subtitulos", "amara org", "gracias por su atencion",
+                   "nos vemos en el proximo", "dale like", "activa la campanita")
+
+
+def es_ruido(texto: str) -> bool:
+    """Whisper a veces «oye» frases que nadie dijo cuando solo hay ruido o música: «[Música]»,
+    «♪», «¡Gracias por ver el video!»..."""
+    crudo = texto.strip()
+    if not crudo or crudo[0] in "[(♪*" or "♪" in crudo:
+        return True
+    t = poderes.limpiar(crudo)
+    if len(t) < 2:
+        return True
+    return any(f in t for f in RUIDO_INVENTADO)
 
 
 class Oido:
@@ -409,12 +488,15 @@ class Oido:
         np = self.np
         bloque = int(FRECUENCIA * 0.1)
         audio, callado, hablo = [], 0, False
-        with self.sd.InputStream(samplerate=FRECUENCIA, channels=1, dtype="float32") as mic:
-            ruido = max(np.sqrt(np.mean(mic.read(bloque)[0] ** 2)) * 2.5, 0.004)
+        sensibilidad = float(poderes.config().get("sensibilidad_voz", 2.5))
+        with self.sd.InputStream(samplerate=FRECUENCIA, channels=1, dtype="float32", device=microfono()) as mic:
+            ruido = max(np.sqrt(np.mean(mic.read(bloque)[0] ** 2)) * sensibilidad, 0.003)
             for _ in range(int(max_seg / 0.1)):
                 trozo = mic.read(bloque)[0][:, 0]
                 audio.append(trozo)
-                if np.sqrt(np.mean(trozo ** 2)) > ruido:
+                energia = float(np.sqrt(np.mean(trozo ** 2)))
+                nivel(energia, ruido)
+                if energia > ruido:
                     hablo, callado = True, 0
                 else:
                     callado += 1
@@ -426,7 +508,13 @@ class Oido:
 
     def escuchar(self, espera_seg=6):
         audio = self.grabar(espera_seg=espera_seg)
-        return "" if audio is None else self.texto(audio)
+        if audio is None:
+            return ""
+        dicho = self.texto(audio)
+        if dicho and es_ruido(dicho):
+            print(f"   (ignoré ruido: {dicho})")
+            return ""
+        return dicho
 
 
 # ----------------------------------------------------------- activación
@@ -451,7 +539,7 @@ class Activacion:
         np = self.np
         bloque = int(FRECUENCIA * 0.1)
         previo, frase, callado = [], [], 0
-        with self.sd.InputStream(samplerate=FRECUENCIA, channels=1, dtype="float32") as mic:
+        with self.sd.InputStream(samplerate=FRECUENCIA, channels=1, dtype="float32", device=microfono()) as mic:
             while True:
                 if boton is not None and boton.is_set():
                     boton.clear()
@@ -459,6 +547,7 @@ class Activacion:
                 trozo = mic.read(bloque)[0][:, 0]
                 energia = float(np.sqrt(np.mean(trozo ** 2)))
                 umbral = max(self.ruido * self.sensibilidad, 0.003)
+                nivel(energia, umbral)
                 if not frase:
                     if energia > umbral:
                         frase = previo[-4:] + [trozo]          # incluye un poquito antes de que hablaras
@@ -492,6 +581,7 @@ class Activacion:
             if not texto:
                 continue
             print(f"   (oí: {texto})")
+            cambiar(oido=texto)
             if self._tiene_nombre(texto) is None:
                 continue
             if len(audio) <= FRECUENCIA * 1.2:                  # solo dijo "Rojo"
@@ -511,7 +601,8 @@ def pitido(sd, np):
 
 
 # ----------------------------------------------------------------- pantalla
-ESTADO = {"estado": "cargando", "tu": "", "jarvis": "", "cerebro": "", "voz": ""}
+ESTADO = {"estado": "cargando", "tu": "", "jarvis": "", "cerebro": "", "voz": "", "nivel": 0, "oido": "",
+          "version": VERSION}
 
 
 def cambiar(**cambios):
@@ -547,6 +638,7 @@ def servir_pantalla(cerebro, voz, boton, candado, abrir=True):
     import apps
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     html = (CARPETA / "pantalla.html").read_bytes()
+    cache_apps = {"cuando": 0.0, "lista": []}
 
     class Manejador(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -561,7 +653,9 @@ def servir_pantalla(cerebro, voz, boton, candado, abrir=True):
 
         def do_GET(self):
             if self.path == "/estado":
-                self._enviar(json.dumps(ESTADO).encode(), "application/json")
+                if time.time() - cache_apps["cuando"] > 5:      # el archivo se lee cada 5 s, no a cada rato
+                    cache_apps.update(cuando=time.time(), lista=apps.conectadas())
+                self._enviar(json.dumps({**ESTADO, "apps": cache_apps["lista"]}).encode(), "application/json")
             else:
                 self._enviar(html, "text/html; charset=utf-8")
 
@@ -705,6 +799,54 @@ def configurar_inicio():
     print("\nAsí te va a saludar:\n  " + poderes.saludo())
 
 
+def probar_microfono():
+    """Elige el micrófono, mide el ruido de tu cuarto y tu voz, y deja a Rojo calibrado."""
+    import numpy as np
+    import sounddevice as sd
+    por_defecto = sd.query_devices(kind="input")
+    api = por_defecto["hostapi"]
+    entradas = [(i, d) for i, d in enumerate(sd.query_devices())
+                if d["max_input_channels"] > 0 and d["hostapi"] == api]
+    print("Micrófonos de tu laptop:\n")
+    for n, (i, d) in enumerate(entradas, 1):
+        marca = "  <- el de Windows" if d["name"] == por_defecto["name"] else ""
+        print(f"  {n}. {d['name']}{marca}")
+    eleccion = input("\nNúmero del micrófono (Enter = el de Windows): ").strip()
+    elegido = entradas[int(eleccion) - 1][1]["name"] if eleccion.isdigit() and 1 <= int(eleccion) <= len(entradas) \
+        else por_defecto["name"]
+    indice = next(i for i, d in entradas if d["name"] == elegido)
+
+    def medir(segundos):
+        audio = sd.rec(int(segundos * FRECUENCIA), samplerate=FRECUENCIA, channels=1, dtype="float32", device=indice)
+        sd.wait()
+        audio = audio[:, 0]
+        bloques = audio[: len(audio) // 1600 * 1600].reshape(-1, 1600)
+        return audio, np.sqrt((bloques ** 2).mean(axis=1))
+
+    input("\n1) Quédate en silencio 2 segundos. Presiona Enter y no hables...")
+    _, silencio = medir(2)
+    input("2) Ahora presiona Enter y di, normal: «Rojo, ¿qué hora es?»...")
+    voz_audio, habla = medir(4)
+    ruido, voz_nivel = float(np.median(silencio)), float(np.percentile(habla, 90))
+    barra = lambda x: "█" * int(min(40, x * 400))
+    print(f"\n   Ruido del cuarto: {barra(ruido)} ({ruido:.4f})")
+    print(f"   Tu voz:           {barra(voz_nivel)} ({voz_nivel:.4f})")
+    if voz_nivel < 0.004:
+        print("\n   ⚠️  Casi no te escucho. Revisa: Configuración > Privacidad > Micrófono (permitir apps de escritorio),")
+        print("      que el micrófono no esté silenciado, o elige otro número de la lista.")
+    sensibilidad = round(min(4.0, max(1.5, (voz_nivel / max(ruido, 1e-4)) / 3)), 2)
+    import gratis
+    dicho = gratis.transcribir(voz_audio, pista=PISTA)
+    if dicho is None:
+        from faster_whisper import WhisperModel
+        partes, _ = WhisperModel("base", device="cpu", compute_type="int8").transcribe(voz_audio, language="es")
+        dicho = " ".join(p.text for p in partes).strip()
+    print(f"\n   Entendí: «{dicho}»")
+    poderes.guardar_config(microfono=None if elegido == por_defecto["name"] else elegido,
+                           sensibilidad_voz=sensibilidad)
+    print(f"\nListo: guardé este micrófono y la sensibilidad ({sensibilidad}). Abre Rojo y pruébalo.")
+
+
 def conectar_calendario():
     print("Para que Jarvis lea tu Google Calendar:")
     print("  1. Abre calendar.google.com en la laptop.")
@@ -720,6 +862,66 @@ def conectar_calendario():
     print(poderes.leer_agenda("hoy"))
 
 
+def preparar_local(cerebro, intentos=40):
+    """Busca el cerebro de la laptop (Ollama). Al prender la laptop tarda un poco en arrancar."""
+    global MODELO_IA
+    for intento in range(intentos):
+        try:
+            instalados = [m.model for m in cerebro.ollama.list().models]
+            break
+        except Exception:
+            if intento == 0 and not cerebro.nube:
+                print("Esperando a que arranque Ollama...")
+            time.sleep(3)
+    else:
+        return False
+    if MODELO_IA not in instalados:
+        preferidos = ["qwen3:8b", "qwen2.5:7b", "qwen3:4b", "qwen2.5:3b", "llama3.2:3b", "qwen2.5:1.5b"]
+        elegido = next((m for m in preferidos if m in instalados), instalados[0] if instalados else None)
+        if not elegido:
+            return False
+        MODELO_IA = elegido
+    cerebro.local_listo = True
+    return True
+
+
+class Registro:
+    """Escribe en la ventana negra y, a la vez, en rojo.log (solo en tu laptop; no se sube)."""
+
+    def __init__(self, original, archivo):
+        self.original, self.archivo = original, archivo
+
+    def write(self, texto):
+        try:
+            self.original.write(texto)
+        except Exception:
+            pass
+        try:
+            self.archivo.write(texto)
+            self.archivo.flush()
+        except Exception:
+            pass
+
+    def flush(self):
+        try:
+            self.original.flush()
+        except Exception:
+            pass
+
+
+def registrar():
+    ruta = CARPETA / "rojo.log"
+    try:
+        if ruta.exists() and ruta.stat().st_size > 1_000_000:       # que no crezca para siempre
+            ruta.replace(CARPETA / "rojo.anterior.log")
+        archivo = open(ruta, "a", encoding="utf-8")
+    except OSError:
+        return
+    archivo.write(f"\n===== {datetime.datetime.now():%d/%m/%Y %H:%M} · Versión {VERSION} =====\n")
+    sys.stdout = Registro(sys.stdout, archivo)
+    sys.stderr = Registro(sys.stderr, archivo)
+
+
 def main():
     import threading
     p = argparse.ArgumentParser(description="Jarvis local")
@@ -732,6 +934,7 @@ def main():
     p.add_argument("--inicio", action="store_true", help="nombre, ciudad y encender con Windows")
     p.add_argument("--claude", action="store_true", help="conectar Claude como cerebro en la nube")
     p.add_argument("--groq", action="store_true", help="conectar Groq, cerebro gratis en la nube")
+    p.add_argument("--microfono", action="store_true", help="probar, elegir y calibrar el micrófono")
     modo = p.parse_args()
 
     if modo.clave:
@@ -748,29 +951,22 @@ def main():
     if modo.groq:
         import gratis
         return gratis.guardar_clave()
+    if modo.microfono:
+        return probar_microfono()
 
     global MODELO_IA
     if not modo.texto and rojo_ya_abierto():
         print(f"{ASISTENTE} ya está prendido. Te muestro su pantalla.")
         abrir_ventana(PROPIA)
         return
+    if not modo.texto:
+        registrar()                            # todo lo que pasa queda en rojo.log, para revisarlo después
     cerebro = Cerebro()
-    for intento in range(40):                 # al prender la laptop, Ollama tarda en arrancar
-        try:
-            instalados = [m.model for m in cerebro.ollama.list().models]
-            break
-        except Exception:
-            if intento == 0:
-                print("Esperando a que arranque Ollama...")
-            time.sleep(3)
-    else:
-        sys.exit("No encuentro Ollama. Ábrelo (la llamita junto a la hora) y vuelve a intentar.")
-    if MODELO_IA not in instalados:
-        preferidos = ["qwen3:8b", "qwen2.5:7b", "qwen3:4b", "qwen2.5:3b", "llama3.2:3b", "qwen2.5:1.5b"]
-        elegido = next((m for m in preferidos if m in instalados), instalados[0] if instalados else None)
-        if not elegido:
-            sys.exit(f"No hay ningún cerebro descargado. Corre:  ollama pull {MODELO_IA}")
-        MODELO_IA = elegido
+    if cerebro.nube:
+        # Con Groq o Claude, Rojo arranca YA; el cerebro de la laptop se prepara de fondo, de respaldo.
+        threading.Thread(target=preparar_local, args=(cerebro, 40), daemon=True).start()
+    elif not preparar_local(cerebro, 40):
+        sys.exit("No encuentro Ollama ni un cerebro en la nube. Abre Ollama o conecta Groq (jarvis.bat, opción 11).")
     import gratis
     if isinstance(cerebro.nube, gratis.Gratis):
         MODELO_IA_VISIBLE = f"Groq {gratis.modelo().split('/')[-1]}"
@@ -780,7 +976,7 @@ def main():
             nube.modelo(), nube.modelo())
     else:
         MODELO_IA_VISIBLE = MODELO_IA
-    print(f"Cerebro: {MODELO_IA_VISIBLE}   |   Reloj de la laptop: {ver_hora()}   |   Versión 21")
+    print(f"Cerebro: {MODELO_IA_VISIBLE}   |   Reloj de la laptop: {ver_hora()}   |   Versión {VERSION}")
 
     if modo.texto:
         poderes.AVISAR = lambda aviso: print(f"\n\a⏰ Jarvis: {aviso}\nTú: ", end="")
@@ -819,6 +1015,7 @@ def main():
     cambiar(estado="hablando", jarvis=bienvenida)
     voz.decir(bienvenida)
 
+    errores_seguidos = 0
     while True:
         try:
             cambiar(estado="esperando")
@@ -857,6 +1054,15 @@ def main():
         except KeyboardInterrupt:
             print("\nHasta luego.")
             return
+        except Exception as e:
+            # Nada lo tumba: micrófono desconectado, audífonos Bluetooth, internet caído...
+            errores_seguidos += 1
+            print(f"   (Algo falló: {type(e).__name__}: {str(e)[:120]}. Sigo escuchando.)")
+            if errores_seguidos >= 3:
+                cambiar(estado="esperando", jarvis="Tengo problemas con el micrófono. Revisa que esté conectado.")
+            time.sleep(min(2 * errores_seguidos, 10))
+        else:
+            errores_seguidos = 0
 
 
 if __name__ == "__main__":

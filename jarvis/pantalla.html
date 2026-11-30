@@ -77,12 +77,28 @@
   #apagar { margin-top: 10px; padding: 6px 14px; font-size: 12px; color: var(--suave); border-color: var(--borde); }
   footer { margin-top: auto; padding-top: 24px; font-size: 12px; color: var(--suave); text-align: center; }
   #desconectado { display: none; color: #ff5d6c; }
+  #version { margin-left: 10px; opacity: .7; }
+
+  .medidor { width: min(260px, 70vw); height: 6px; border-radius: 3px; background: var(--panel);
+             border: 1px solid var(--borde); margin-top: 14px; position: relative; overflow: hidden; }
+  .medidor::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--suave); }
+  #nivel { height: 100%; width: 0; background: var(--color); transition: width .12s linear; }
+  .pie-medidor { font-size: 11px; color: var(--suave); margin-top: 6px; min-height: 1.3em; text-align: center;
+                 max-width: 760px; }
+
+  .apps { width: 100%; max-width: 760px; margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .app { padding: 6px 12px; border-radius: 999px; font-size: 13px; border: 1px solid var(--borde);
+         background: var(--panel); color: var(--suave); }
+  .app.si { color: var(--texto); border-color: color-mix(in srgb, #3dffa8 45%, transparent); }
+  .app.si::before { content: "● "; color: #3dffa8; }
+  .app.no::before { content: "○ "; }
+  #ayuda-apps { width: 100%; max-width: 760px; font-size: 12px; color: var(--suave); margin-top: 8px; line-height: 1.5; display: none; }
 </style>
 </head>
 <body data-estado="cargando">
   <header>
     <span><span id="nombre">ROJO</span> · <span id="info">cargando</span></span>
-    <span id="reloj">--:--</span>
+    <span><span id="reloj">--:--</span><span id="version"></span></span>
   </header>
 
   <div class="nucleo" id="nucleo" title="Toca para hablar">
@@ -90,10 +106,12 @@
     <div class="centro"></div>
   </div>
   <div id="estado">Cargando</div>
+  <div class="medidor" title="Tu voz debe pasar la rayita del medio"><div id="nivel"></div></div>
+  <div class="pie-medidor" id="oido">Micrófono: habla y mira cómo se mueve la barra</div>
 
   <div class="conversa">
     <div class="burbuja"><b>Tú</b><span id="tu">Di «Rojo» o toca el núcleo.</span></div>
-    <div class="burbuja"><b>Jarvis</b><span id="jarvis">…</span></div>
+    <div class="burbuja"><b id="nombre-burbuja">Rojo</b><span id="jarvis">…</span></div>
   </div>
 
   <form id="form">
@@ -118,9 +136,15 @@
     <button>Cuéntame un dato curioso de medicina</button>
   </div>
 
+  <div class="titulo">Tus apps en esta laptop</div>
+  <div class="apps" id="apps"></div>
+  <div id="ayuda-apps">Ninguna app le habló todavía a Rojo. Abre una de tus apps en Chrome, toca el ícono a la izquierda
+    de la dirección → Configuración del sitio → permite «Acceso a la red local» o «Apps en este dispositivo», y recarga.
+    Es un solo permiso para las cinco.</div>
+
   <footer>
-    <button id="apagar">Apagar Jarvis</button><br><br>
-    <span id="desconectado">Jarvis está apagado. Ábrelo con el ícono de Jarvis del escritorio.<br></span>
+    <button id="apagar">Apagar</button><br><br>
+    <span id="desconectado">Rojo está apagado. Ábrelo con el ícono del escritorio.<br></span>
     Esta pantalla solo se ve en tu laptop
   </footer>
 
@@ -137,7 +161,24 @@
       $("estado").textContent = NOMBRES[e.estado] || e.estado;
       if (e.tu) $("tu").textContent = e.tu;
       if (e.jarvis) $("jarvis").textContent = e.jarvis;
-      if (e.nombre) { $("nombre").textContent = e.nombre.toUpperCase(); document.title = e.nombre; }
+      if (e.nombre) {
+        $("nombre").textContent = e.nombre.toUpperCase(); document.title = e.nombre;
+        $("nombre-burbuja").textContent = e.nombre;
+      }
+      if (e.version) $("version").textContent = " · v" + e.version;
+      $("nivel").style.width = Math.min(100, e.nivel || 0) + "%";
+      if (e.oido) $("oido").textContent = "Oí: " + e.oido;
+      if (e.apps) {
+        $("apps").innerHTML = "";
+        for (const a of e.apps) {
+          const chip = document.createElement("span");
+          chip.className = "app " + (a.hora ? "si" : "no");
+          chip.textContent = a.app + (a.hora ? " · " + a.hora : "");
+          chip.title = a.hora ? "Último resumen: " + a.hora : "Todavía no le habló a Rojo";
+          $("apps").appendChild(chip);
+        }
+        $("ayuda-apps").style.display = e.apps.some((a) => a.hora) ? "none" : "block";
+      }
       $("info").textContent = [e.cerebro, e.voz].filter(Boolean).join(" · ") || "cargando";
       $("desconectado").style.display = "none";
     } catch {
