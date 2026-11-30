@@ -139,12 +139,12 @@ async function main() {
   assert.match(await preguntar('¿Qué tengo hoy?'), /conecta mi celular/);
 
   // 2. El código QR de la laptop lo conecta (y la clave no queda en la dirección)
-  const codigo = Buffer.from(JSON.stringify({ u: PUENTE, k: CLAVE, n: 'señor Coronado', ci: 'Cochabamba', a: 'Rojo' }))
+  const codigo = Buffer.from(JSON.stringify({ u: PUENTE, k: CLAVE, n: 'doctor', ci: 'Cochabamba', a: 'Rojo' }))
     .toString('base64url');
   await pagina.goto(`${sitio}/rojo-movil/#c=${codigo}`);              // con la app ya abierta (solo cambia el #)
   await pagina.waitForFunction(() => !location.hash, null, { timeout: 5000 });
   assert.strictEqual(new URL(pagina.url()).hash, '');
-  assert.match(await pagina.textContent('#rojo'), /^¡Listo, Señor Coronado! Ya estoy conectado/);
+  assert.match(await pagina.textContent('#rojo'), /^¡Listo, Doctor! Ya estoy conectado/);
   const llaves = await pagina.evaluate(() => Object.keys(localStorage));
   assert.ok(llaves.length && llaves.every((k) => k.startsWith('rojo-movil.')), llaves.join());
   await pagina.waitForSelector('#hoy-lista li');

@@ -965,13 +965,13 @@ def celular_se_conecta_con_un_codigo_que_se_borra_solo():
     import puente
     limpiar_config()
     assert "opción 15" in celular.mostrar_qr()
-    poderes.guardar_config(nombre="señor Coronado", ciudad="Cochabamba",
+    poderes.guardar_config(nombre="doctor", ciudad="Cochabamba",
                            puente={"url": "https://script.google.com/macros/s/x/exec", "clave": "k" * 43})
     enlace = celular.enlace()
     assert enlace.startswith(f"{poderes.SITIO}/rojo-movil/#c=")
     codigo = enlace.split("#c=")[1]
     datos = json.loads(base64.urlsafe_b64decode(codigo + "=" * (-len(codigo) % 4)))
-    assert datos == {"u": "https://script.google.com/macros/s/x/exec", "k": "k" * 43, "n": "señor Coronado",
+    assert datos == {"u": "https://script.google.com/macros/s/x/exec", "k": "k" * 43, "n": "doctor",
                      "ci": "Cochabamba", "a": "Rojo"}, datos
     abiertas, borrar = [], []
     original_url, original_timer = poderes.abrir_url, threading.Timer

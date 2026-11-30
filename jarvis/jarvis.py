@@ -811,7 +811,7 @@ def elegir_voz():
 
 def configurar_inicio():
     actual = poderes.nombre()
-    print("¿Cómo quieres que te llame Jarvis? (ej.: señor Coronado, doctor, Valentín)")
+    print("¿Cómo quieres que te llame Jarvis? (ej.: señor, doctor, jefe)")
     nuevo = input(f"Nombre [{actual or 'sin nombre'}]: ").strip()
     if nuevo:
         poderes.guardar_config(nombre=nuevo)
