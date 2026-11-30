@@ -15,7 +15,7 @@ echo  1. Escribirle (probar el cerebro)
 echo  2. Hablarle con Enter
 echo  3. Modo Jarvis: di "Hey Jarvis"
 echo  4. Modo Jarvis con pantalla (recomendado)
-echo  5. Poner o quitar la voz humana (ElevenLabs)
+echo  5. Poner o quitar la clave de ElevenLabs
 echo  6. Elegir la voz de Jarvis
 echo  7. Conectar Google Calendar
 echo.

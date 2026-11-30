@@ -37,19 +37,27 @@ VELOCIDAD_VOZ = 0.85              # menos = habla más rápido (1.0 = normal)
 # Voz humana (opcional): ElevenLabs. Se activa solo si existe clave_elevenlabs.txt
 # (ábrelo con jarvis.bat, opción 5). Con ella, el texto de las respuestas sale a internet.
 ARCHIVO_CLAVE = CARPETA / "clave_elevenlabs.txt"
-VOCES_ELEVEN = [   # (nombre, id, cómo suena). Se elige con jarvis.bat, opción 6
-    ("Liam", "TX3LPaxmHKxFdv7VOQHJ", "joven, claro y con energía"),
-    ("Chris", "iP95p4xoKVk53GtNz6dV", "natural y relajado, como un amigo"),
-    ("Will", "bIHbv24MWmeRgasZH58o", "amigable y tranquilo"),
-    ("Eric", "cjVigY5qzO86Huf0OWal", "suave y profesional"),
-    ("George", "JBFqnCBsd6RMkjVDRZzb", "cálido, tipo mayordomo británico"),
-    ("Daniel", "onwK4e9ZLuTAKqWW03F9", "formal, como presentador de noticias"),
-    ("Brian", "nPczCjzI2devNBz1zQrb", "grave y profundo"),
+VOCES = [   # (motor, nombre, id, cómo suena). Se elige con jarvis.bat, opción 6
+    ("edge", "Alex", "es-PE-AlexNeural", "peruano, natural · GRATIS e ilimitada"),
+    ("edge", "Marcelo", "es-BO-MarceloNeural", "boliviano, natural · GRATIS e ilimitada"),
+    ("edge", "Jorge", "es-MX-JorgeNeural", "mexicano, cálido · GRATIS e ilimitada"),
+    ("edge", "Tomás", "es-AR-TomasNeural", "argentino · GRATIS e ilimitada"),
+    ("edge", "Álvaro", "es-ES-AlvaroNeural", "español de España · GRATIS e ilimitada"),
+    ("eleven", "Chris", "iP95p4xoKVk53GtNz6dV", "ElevenLabs: natural y relajado · gasta créditos"),
+    ("eleven", "Will", "bIHbv24MWmeRgasZH58o", "ElevenLabs: amigable y tranquilo · gasta créditos"),
+    ("eleven", "Liam", "TX3LPaxmHKxFdv7VOQHJ", "ElevenLabs: joven y con energía · gasta créditos"),
+    ("eleven", "George", "JBFqnCBsd6RMkjVDRZzb", "ElevenLabs: tipo mayordomo · gasta créditos"),
+    ("piper", "Robot", VOZ, "la voz local, sin internet"),
 ]
+VELOCIDAD_EDGE = "+8%"        # más = habla más rápido
 
 
-def voz_eleven():
-    return poderes.config().get("voz", VOCES_ELEVEN[0][1])
+def voz_elegida():
+    """(motor, id). Por defecto: Alex, gratis."""
+    c = poderes.config()
+    if c.get("motor"):
+        return c["motor"], c.get("voz", "")
+    return "edge", VOCES[0][2]
 
 MODELO_ELEVEN = "eleven_flash_v2_5"   # el más rápido, habla español
 ARCHIVO_MEMORIA = CARPETA / "memoria.json"
@@ -255,7 +263,7 @@ def leer_clave():
 
 
 class Voz:
-    """Usa ElevenLabs (humana) si hay clave; si no, o si falla internet, Piper (local)."""
+    """Edge (gratis, natural), ElevenLabs (créditos) o Piper (local). Si una falla, usa Piper."""
 
     def __init__(self):
         import numpy as np
@@ -263,19 +271,35 @@ class Voz:
         self.np, self.sd = np, sd
         self.clave = leer_clave()
         self.piper = None
-        if self.clave:
-            print("Voz: ElevenLabs (humana)")
-        else:
-            self._cargar_piper()
-            print("Voz: Piper (local)")
+        self.motor, self.id = voz_elegida()
+        if self.motor == "eleven" and not self.clave:
+            self.motor, self.id = "edge", VOCES[0][2]
+        self.nombre = next((v[1] for v in VOCES if v[2] == self.id), "personalizada")
+        print(f"Voz: {self.nombre} ({self.motor})")
 
     def _cargar_piper(self):
         if self.piper is None:
             from piper import PiperVoice
             self.piper = PiperVoice.load(str(descargar_voz()))
 
+    def _edge(self, texto):
+        import asyncio
+        import edge_tts
+        import miniaudio
+
+        async def bajar():
+            datos = b""
+            async for trozo in edge_tts.Communicate(texto, self.id, rate=VELOCIDAD_EDGE).stream():
+                if trozo["type"] == "audio":
+                    datos += trozo["data"]
+            return datos
+        mp3 = asyncio.run(bajar())
+        sonido = miniaudio.decode(mp3, output_format=miniaudio.SampleFormat.SIGNED16,
+                                  nchannels=1, sample_rate=24000)
+        return self.np.array(sonido.samples, dtype=self.np.int16), 24000
+
     def _eleven(self, texto):
-        url = (f"https://api.elevenlabs.io/v1/text-to-speech/{voz_eleven()}"
+        url = (f"https://api.elevenlabs.io/v1/text-to-speech/{self.id}"
                f"?output_format=pcm_22050")
         cuerpo = json.dumps({"text": texto, "model_id": MODELO_ELEVEN}).encode()
         pedido = urllib.request.Request(url, data=cuerpo, method="POST", headers={
@@ -294,11 +318,12 @@ class Voz:
         if not texto:
             return
         audio = None
-        if self.clave:
+        if self.motor in ("edge", "eleven"):
             try:
-                audio = self._eleven(texto)
+                audio = self._edge(texto) if self.motor == "edge" else self._eleven(texto)
             except Exception as e:
-                print(f"   (ElevenLabs falló: {e}. Uso la voz local.)")
+                aviso = "se acabaron los créditos o " if self.motor == "eleven" else ""
+                print(f"   (La voz {self.nombre} falló: {aviso}{str(e)[:80]}. Uso la voz local.)")
         if audio is None:
             audio = self._piper(texto)
         self.sd.play(*audio)
@@ -449,25 +474,29 @@ def guardar_clave():
 
 
 def elegir_voz():
-    voz = Voz()
-    if not voz.clave:
-        print("Primero pon tu clave de ElevenLabs (opción 5).")
-        return
-    print("Voy a decirte una frase con cada voz. Luego eliges el número.\n")
-    for i, (nombre, id_voz, como) in enumerate(VOCES_ELEVEN, 1):
-        print(f"  {i}. {nombre}: {como}")
-        poderes.guardar_config(voz=id_voz)
-        voz.decir(f"Hola, soy {nombre}. ¿Qué tal, brother? Hoy en Cochabamba hace buen clima.")
-    print("\n  O pega el ID de una voz de la biblioteca de ElevenLabs (busca 'Spanish Latin American').")
-    eleccion = input("\nNúmero o ID de la voz: ").strip()
-    if eleccion.isdigit() and 1 <= int(eleccion) <= len(VOCES_ELEVEN):
-        nombre, id_voz, _ = VOCES_ELEVEN[int(eleccion) - 1]
-    elif len(eleccion) >= 15:
-        nombre, id_voz = "tu voz", eleccion
-    else:
-        nombre, id_voz, _ = VOCES_ELEVEN[0]
-    poderes.guardar_config(voz=id_voz)
-    voz.decir(f"Perfecto. Desde ahora hablo con la voz de {nombre}.")
+    print("Voces de Jarvis:\n")
+    for i, (_, nombre, _, como) in enumerate(VOCES, 1):
+        print(f"  {i:>2}. {nombre:<8} {como}")
+    print("\n  También puedes pegar el ID de una voz de la biblioteca de ElevenLabs.")
+    while True:
+        eleccion = input("\nEscribe el número de la voz (o Enter para salir): ").strip()
+        if not eleccion:
+            return
+        if eleccion.isdigit() and 1 <= int(eleccion) <= len(VOCES):
+            motor, nombre, id_voz, _ = VOCES[int(eleccion) - 1]
+        elif len(eleccion) >= 15:
+            motor, nombre, id_voz = "eleven", "tu voz", eleccion
+        else:
+            print("Ese número no está en la lista.")
+            continue
+        if motor == "eleven" and not leer_clave():
+            print("Esa voz necesita tu clave de ElevenLabs (opción 5).")
+            continue
+        poderes.guardar_config(motor=motor, voz=id_voz)
+        Voz().decir(f"Hola, soy {nombre}. ¿Qué tal, brother? ¿Te gusta cómo sueno?")
+        if input("¿Te quedas con esta voz? (s/n): ").strip().lower().startswith("s"):
+            print(f"Listo. Jarvis ahora habla con la voz de {nombre}.")
+            return
 
 
 def conectar_calendario():
@@ -515,7 +544,7 @@ def main():
         if not elegido:
             sys.exit(f"No hay ningún cerebro descargado. Corre:  ollama pull {MODELO_IA}")
         MODELO_IA = elegido
-    print(f"Cerebro: {MODELO_IA}   |   Reloj de la laptop: {ver_hora()}   |   Versión 7")
+    print(f"Cerebro: {MODELO_IA}   |   Reloj de la laptop: {ver_hora()}   |   Versión 8")
 
     if modo.texto:
         poderes.AVISAR = lambda aviso: print(f"\n\a⏰ Jarvis: {aviso}\nTú: ", end="")
@@ -530,7 +559,7 @@ def main():
         cambiar(cerebro=MODELO_IA)
         print("Abriendo la pantalla de Jarvis en tu navegador...")
     voz = Voz()
-    cambiar(voz="ElevenLabs" if voz.clave else "Piper (local)")
+    cambiar(voz=voz.nombre)
     if modo.pantalla:
         servir_pantalla(cerebro, voz, boton, candado)
 

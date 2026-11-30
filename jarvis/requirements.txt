@@ -11,3 +11,5 @@ tqdm
 requests
 icalendar
 recurring-ical-events
+edge-tts
+miniaudio
