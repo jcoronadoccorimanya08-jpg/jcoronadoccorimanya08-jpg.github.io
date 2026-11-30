@@ -11,3 +11,4 @@
 - `PostMessageService` tiene que estar en el manifiesto: sin él, Chrome no entrega los mensajes de la página y los widgets se quedan sin datos.
 - Pide el canal solo después de `NAVIGATION_FINISHED` (si se pide antes, Chrome puede entregar el puerto a una página que todavía no escucha y se pierde). El rastro de pasos está en `Diag.kt` y se ve en el widget vacío.
 - Antes de entregar un APK: `gradle :app:testDebugUnitTest` (reglas y dibujo de los widgets) y revisar las imágenes que genera.
+- **`rojo.html`** (pedido de la persona, 30/11/2026): página de un botón para que Chrome de la laptop dé a este sitio el permiso de hablar con **Rojo**, el asistente de voz que corre en esa misma laptop (`http://127.0.0.1:8765`). Un solo permiso sirve para las cinco apps (mismo origen). No guarda ni manda datos: solo un «hola» a `/hola` para confirmar la conexión.

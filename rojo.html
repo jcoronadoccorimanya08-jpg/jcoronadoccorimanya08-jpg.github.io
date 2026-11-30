@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Conectar con Rojo</title>
+<style>
+  :root { --fondo: #05080d; --panel: #0e1a26; --borde: rgba(90, 200, 250, .22); --texto: #dbe7f0;
+          --suave: #8aa0b2; --azul: #4fd1ff; --verde: #3dffa8; --rojo: #ff6b7a; }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: radial-gradient(ellipse at 50% 20%, #0b1724 0%, var(--fondo) 70%); color: var(--texto);
+         font-family: "Segoe UI", system-ui, sans-serif; min-height: 100vh; display: flex; align-items: center;
+         justify-content: center; padding: 24px 16px; }
+  main { width: 100%; max-width: 560px; background: var(--panel); border: 1px solid var(--borde); border-radius: 18px;
+         padding: 28px 24px; text-align: center; }
+  h1 { font-size: 22px; margin-bottom: 8px; }
+  p { color: var(--suave); line-height: 1.55; }
+  .punto { width: 64px; height: 64px; border-radius: 50%; margin: 0 auto 18px;
+           background: radial-gradient(circle, #fff 0%, var(--azul) 40%, transparent 72%);
+           box-shadow: 0 0 40px var(--azul); }
+  .ok .punto { background: radial-gradient(circle, #fff 0%, var(--verde) 40%, transparent 72%); box-shadow: 0 0 40px var(--verde); }
+  .mal .punto { background: radial-gradient(circle, #fff 0%, var(--rojo) 40%, transparent 72%); box-shadow: 0 0 40px var(--rojo); }
+  button { margin-top: 22px; font-size: 17px; padding: 14px 26px; border-radius: 14px; border: 1px solid var(--azul);
+           background: transparent; color: var(--azul); cursor: pointer; min-height: 48px; }
+  button:hover { background: rgba(79, 209, 255, .12); }
+  ol { text-align: left; color: var(--texto); margin: 18px 0 0 20px; line-height: 1.7; }
+  .oculto { display: none; }
+  small { display: block; margin-top: 22px; color: var(--suave); font-size: 12px; }
+</style>
+</head>
+<body>
+<main id="caja">
+  <div class="punto"></div>
+  <h1 id="titulo">Conectar tus apps con Rojo</h1>
+  <p id="texto">Revisando…</p>
+  <button id="boton" class="oculto" type="button">Conectar con Rojo</button>
+  <ol id="pasos" class="oculto">
+    <li>Toca el ícono que está a la izquierda de la dirección, arriba.</li>
+    <li>Entra a <b>Configuración del sitio</b>.</li>
+    <li>Busca <b>«Acceso a la red local»</b> o <b>«Apps en este dispositivo»</b> y ponlo en <b>Permitir</b>.</li>
+    <li>Vuelve aquí y recarga la página (F5).</li>
+  </ol>
+  <small>Esto solo sirve en la laptop donde vive Rojo. Tus apps le mandan a Rojo el mismo resumen que a su widget,
+    sin salir de tu laptop. Un solo permiso sirve para las cinco apps.</small>
+</main>
+<script>
+  const ROJO = "http://127.0.0.1:8765/hola";
+  const $ = (id) => document.getElementById(id);
+
+  async function hablarConRojo() {
+    try {
+      const r = await fetch(ROJO, { method: "POST", mode: "cors", body: "hola", headers: { "Content-Type": "text/plain" } });
+      return r.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async function permiso() {
+    // Chrome cambió el nombre de este permiso entre versiones: se prueba con los que existen.
+    for (const name of ["loopback-network", "local-network-access", "local-network"]) {
+      try {
+        return (await navigator.permissions.query({ name })).state;
+      } catch {
+        /* este nombre no existe en esta versión */
+      }
+    }
+    return "desconocido";
+  }
+
+  function mostrar(clase, titulo, texto, { boton = false, pasos = false } = {}) {
+    $("caja").className = clase;
+    $("titulo").textContent = titulo;
+    $("texto").textContent = texto;
+    $("boton").classList.toggle("oculto", !boton);
+    $("pasos").classList.toggle("oculto", !pasos);
+  }
+
+  async function revisar(tocado) {
+    if (await hablarConRojo()) {
+      mostrar("ok", "¡Listo, conectado!", "Tus apps ya pueden hablar con Rojo. Abre tus apps en Chrome y pregúntale: «Rojo, ¿cómo van mis apps?».");
+      return;
+    }
+    const estado = await permiso();
+    if (estado === "denied") {
+      mostrar("mal", "Chrome lo bloqueó", "Hay que permitirlo una vez, así:", { pasos: true });
+    } else if (estado === "granted") {
+      mostrar("mal", "Rojo no contesta", "Chrome ya da permiso, pero Rojo no responde. ¿Está prendido? " +
+        "Ábrelo con el ícono del escritorio y vuelve a tocar el botón.", { boton: true });
+    } else if (tocado) {
+      mostrar("mal", "Falta el permiso de Chrome", "Si Chrome te preguntó, dale «Permitir» y toca otra vez el botón. " +
+        "Si no te preguntó, permítelo así (y revisa que Rojo esté prendido):", { boton: true, pasos: true });
+    } else {
+      mostrar("", "Conectar tus apps con Rojo", "Toca el botón y, cuando Chrome pregunte, dale «Permitir».", { boton: true });
+    }
+  }
+
+  $("boton").onclick = () => revisar(true);
+  revisar(false);
+</script>
+</body>
+</html>
