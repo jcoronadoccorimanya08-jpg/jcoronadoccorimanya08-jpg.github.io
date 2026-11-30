@@ -36,7 +36,7 @@ def carpetas():
     elegidas = poderes.config().get("carpetas_estudio")
     if elegidas:
         return [Path(c) for c in elegidas]
-    return [Path.home() / "Documents" / "Rojo Estudio"]
+    return [poderes.documentos() / "Rojo Estudio"]
 
 
 def archivos():

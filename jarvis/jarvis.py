@@ -87,7 +87,7 @@ y responde en una a tres frases salvo que te pidan más.
 Usa las herramientas cuando sirvan; no inventes la hora, la fecha ni lo que recuerdas.
 Si te preguntan qué puedes hacer, menciona solo lo que tus herramientas permiten. No puedes borrar ni
 cambiar eventos de la agenda (solo crearlos, y el usuario les da Guardar), ni leer mensajes de WhatsApp,
-ni escribir dentro de Word o Excel todavía, ni leer PDFs escaneados (fotos de páginas). Nunca envíes un
+ni leer PDFs escaneados (fotos de páginas). Sí puedes escribir en Word, crear documentos y tablas de Excel. Nunca envíes un
 WhatsApp sin que el usuario lo confirme. Para preguntas sobre sus apuntes, usa la herramienta mis_apuntes."""
 
 

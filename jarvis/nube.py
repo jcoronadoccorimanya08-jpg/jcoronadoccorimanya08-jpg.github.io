@@ -79,6 +79,16 @@ HERRAMIENTAS = [
     {"name": "examen_de_mis_apuntes", "description": "Empieza un examen oral con preguntas sacadas de los apuntes.",
      "input_schema": {"type": "object", "properties": {"tema": {"type": "string"}, "cantidad": {"type": "integer"}},
                       "required": ["tema"]}},
+    {"name": "escribir_en_word", "description": "Escribe un texto dentro del Word abierto (donde está el cursor).",
+     "input_schema": {"type": "object", "properties": {"texto": {"type": "string"}}, "required": ["texto"]}},
+    {"name": "documento_word", "description": "Redacta y crea un documento de Word sobre un tema (con_apuntes=true para "
+                                              "usar los PDFs de estudio del usuario).",
+     "input_schema": {"type": "object", "properties": {"tema": {"type": "string"}, "con_apuntes": {"type": "boolean"}},
+                      "required": ["tema"]}},
+    {"name": "tabla_excel", "description": "Crea una tabla de Excel para lo que pida el usuario (notas, gastos, horario...).",
+     "input_schema": {"type": "object", "properties": {"descripcion": {"type": "string"}}, "required": ["descripcion"]}},
+    {"name": "anotar_en_excel", "description": "Agrega una fila a la hoja de Excel abierta (o a la última tabla creada).",
+     "input_schema": {"type": "object", "properties": {"texto": {"type": "string"}}, "required": ["texto"]}},
     {"name": "cancelar_apagado", "description": "Cancela un apagado programado.",
      "input_schema": {"type": "object", "properties": {}}},
 ]
@@ -119,6 +129,10 @@ class Nube:
                 f"{'reinicia' if reiniciar else 'apaga'} la laptop en {int(minutos) or 1} minutos"),
             "cancelar_apagado": lambda: poderes.ejecutar("cancela el apagado"),
             "cerrar": lambda que: poderes.cerrar(que),
+            "escribir_en_word": lambda texto: __import__("oficina").word_escribir(texto),
+            "documento_word": lambda tema, con_apuntes=False: __import__("oficina").documento_sobre(tema, con_apuntes),
+            "tabla_excel": lambda descripcion: __import__("oficina").tabla_sobre(descripcion),
+            "anotar_en_excel": lambda texto: __import__("oficina").excel_anotar(texto),
             "mis_apuntes": lambda pregunta: (lambda e: "\n\n".join(f"[{n}, página {p}] {t}" for n, p, t in e.buscar(pregunta))
                                              or e.sin_material())(__import__("estudio")),
             "examen_de_mis_apuntes": lambda tema, cantidad=5: __import__("estudio").empezar_quiz(tema, cantidad),

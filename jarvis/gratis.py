@@ -76,6 +76,10 @@ class Gratis:
                 f"{'reinicia' if reiniciar else 'apaga'} la laptop en {int(minutos) or 1} minutos"),
             "cancelar_apagado": lambda: poderes.ejecutar("cancela el apagado"),
             "cerrar": lambda que: poderes.cerrar(que),
+            "escribir_en_word": lambda texto: __import__("oficina").word_escribir(texto),
+            "documento_word": lambda tema, con_apuntes=False: __import__("oficina").documento_sobre(tema, con_apuntes),
+            "tabla_excel": lambda descripcion: __import__("oficina").tabla_sobre(descripcion),
+            "anotar_en_excel": lambda texto: __import__("oficina").excel_anotar(texto),
             "mis_apuntes": lambda pregunta: (lambda e: "\n\n".join(f"[{n}, página {p}] {t}" for n, p, t in e.buscar(pregunta))
                                              or e.sin_material())(__import__("estudio")),
             "examen_de_mis_apuntes": lambda tema, cantidad=5: __import__("estudio").empezar_quiz(tema, cantidad),

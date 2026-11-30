@@ -42,6 +42,29 @@ def guardar_config(**cambios):
     ARCHIVO_CONFIG.write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def documentos() -> Path:
+    """La carpeta Documentos de verdad (en Windows puede estar dentro de OneDrive)."""
+    if EN_WINDOWS:
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class GUID(ctypes.Structure):
+                _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD),
+                            ("Data4", ctypes.c_ubyte * 8)]
+            # FOLDERID_Documents {FDD39AD0-238F-46AF-ADB4-6C85480369C7}
+            guid = GUID(0xFDD39AD0, 0x238F, 0x46AF, (ctypes.c_ubyte * 8)(0xAD, 0xB4, 0x6C, 0x85, 0x48, 0x03, 0x69, 0xC7))
+            ruta = ctypes.c_wchar_p()
+            if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(guid), 0, None, ctypes.byref(ruta)) == 0:
+                valor = ruta.value
+                ctypes.windll.ole32.CoTaskMemFree(ruta)
+                if valor:
+                    return Path(valor)
+        except Exception:
+            pass
+    return Path.home() / "Documents"
+
+
 def ciudad():
     return config().get("ciudad", "Cochabamba")
 
@@ -728,6 +751,12 @@ def ejecutar(texto: str):
     if respuesta_estudio:
         return respuesta_estudio
 
+    # Word y Excel: "escribe en Word: …", "hazme un documento sobre …", "arma una tabla de …", "anota en Excel: …"
+    import oficina
+    respuesta_oficina = oficina.preguntar(t, texto)
+    if respuesta_oficina:
+        return respuesta_oficina
+
     # Recordatorios: "recuérdame en 20 minutos sacar la ropa"
     if "recuerdame" in t or "avisame" in t:
         minutos = minutos_en(t)
@@ -769,7 +798,8 @@ def ejecutar(texto: str):
     if m and EN_WINDOWS:
         carpetas = {"descargas": "Downloads", "documentos": "Documents", "imagenes": "Pictures",
                     "escritorio": "Desktop", "musica": "Music", "videos": "Videos"}
-        os.startfile(str(Path.home() / carpetas[m.group(2)]))
+        destino = documentos() if m.group(2) == "documentos" else Path.home() / carpetas[m.group(2)]
+        os.startfile(str(destino))
         return f"Abriendo {m.group(2)}."
 
     # Buscar en Google o YouTube (abre el navegador)

@@ -295,6 +295,51 @@ def estudiar_con_tus_pdfs():
     shutil.rmtree(carpeta, ignore_errors=True)
 
 
+@prueba
+def word_y_excel_por_voz():
+    import oficina
+    import estudio
+    limpiar_config()
+    docs = Path(tempfile.mkdtemp())
+    poderes.documentos = lambda: docs
+    poderes.EN_WINDOWS = False                       # sin Office: se usan archivos (python-docx / openpyxl)
+    pedidos = []
+
+    def pensar(sistema, pedido, max_tokens=900):
+        pedidos.append(pedido)
+        if "documentos claros" in sistema:
+            return ('{"titulo": "Anemia ferropénica", "secciones": [{"titulo": "Qué es", "parrafos": ["Falta de hierro."], '
+                    '"puntos": ["Ferritina baja", "Microcitosis"]}, {"titulo": "Tratamiento", "parrafos": ["Hierro oral."]}]}')
+        if "tablas de Excel" in sistema:
+            return '{"titulo": "Mis gastos de la semana", "columnas": ["Fecha", "Detalle", "Monto (Bs)"], "filas": []}'
+        if "UNA fila" in sistema:
+            return '["2026-11-30", "Pasaje", 5]'
+        return ""
+    estudio.pensar = pensar
+    r = poderes.ejecutar("Rojo, hazme un documento sobre la anemia ferropénica.")
+    assert "«Anemia ferropénica»" in r, r
+    from docx import Document
+    doc = Document(str(docs / "Rojo" / "Anemia ferropénica.docx"))
+    textos = [(p.style.name, p.text) for p in doc.paragraphs]
+    assert ("Title", "Anemia ferropénica") in textos and ("Heading 1", "Tratamiento") in textos, textos
+    assert ("List Bullet", "Ferritina baja") in textos, textos
+    assert "sobre «la anemia ferropénica»" in pedidos[-1], pedidos[-1][:120]
+    r = poderes.ejecutar("Escribe en Word: Hoy aprendí la tríada de Virchow.")
+    assert "Dictado" in r and Document(str(docs / "Rojo" / "Dictado.docx")).paragraphs[-1].text == \
+        "Hoy aprendí la tríada de Virchow.", r
+    r = poderes.ejecutar("Arma una tabla de mis gastos de la semana")
+    assert "«Mis gastos de la semana»" in r and "3 columnas" in r, r
+    r = poderes.ejecutar("Anota en Excel: 5 bolivianos de pasaje")
+    assert r == "Anotado en Mis gastos de la semana.", r
+    from openpyxl import load_workbook
+    hoja = load_workbook(str(docs / "Rojo" / "Mis gastos de la semana.xlsx")).active
+    assert [c.value for c in hoja[1]] == ["Fecha", "Detalle", "Monto (Bs)"]
+    assert [c.value for c in hoja[2]] == ["2026-11-30", "Pasaje", 5]
+    assert hoja.freeze_panes == "A2" and hoja["A1"].font.bold
+    poderes.documentos = lambda: Path.home() / "Documents"
+    shutil.rmtree(docs, ignore_errors=True)
+
+
 # ---------------------------------------------------------------- oído y voz
 @prueba
 def filtro_de_ruido():
