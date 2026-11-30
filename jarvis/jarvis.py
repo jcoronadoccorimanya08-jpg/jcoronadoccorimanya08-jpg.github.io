@@ -711,6 +711,8 @@ def servir_pantalla(cerebro, voz, boton, candado, abrir=True):
                 datos = {}
             if self.path == "/hablar":
                 boton.set()
+            elif self.path == "/conectar":
+                cambiar(jarvis=poderes.conectar_apps())
             elif self.path == "/apagar":
                 cambiar(estado="apagado", jarvis="Hasta luego. Aquí estaré.")
                 threading.Timer(0.8, lambda: os._exit(0)).start()

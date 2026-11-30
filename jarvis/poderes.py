@@ -142,6 +142,15 @@ def cerrar_aparte():
     return True
 
 
+def conectar_apps():
+    """Abre la página «Conectar con Rojo» en tu Chrome de siempre (donde viven tus apps).
+    (Chrome no deja que otro programa abra su configuración: por eso la página explica dónde está el permiso.)"""
+    import apps
+    abrir_url(apps.PAGINA_CONECTAR)
+    return ("Te abrí la página para conectar tus apps. Toca Conectar con Rojo y, cuando Chrome pregunte, "
+            "dale Permitir. Si no pregunta, la página te dice dónde activarlo.")
+
+
 # ----------------------------------------------------------- ventanas de Windows
 def ventanas():
     """[(id, título)] de las ventanas abiertas."""
@@ -640,9 +649,7 @@ def ejecutar(texto: str):
     # Tus apps: "¿cómo va mi racha?", "¿cuánto gasté hoy?", "¿cuánto estudié?", "¿qué pagos tengo?"
     import apps
     if re.search(r"\bconecta(r|me)?\b.*\b(apps|aplicaciones)\b", t):
-        abrir_url(apps.PAGINA_CONECTAR)
-        return ("Te abrí la página para conectar tus apps. Toca Conectar con Rojo y, cuando Chrome "
-                "pregunte, dale Permitir.")
+        return conectar_apps()
     respuesta_apps = apps.preguntar(t)
     if respuesta_apps:
         if respuesta_apps.startswith("Todavía no recibí nada"):

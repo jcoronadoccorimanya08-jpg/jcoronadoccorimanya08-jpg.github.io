@@ -93,7 +93,7 @@
   .app.si::before { content: "● "; color: #3dffa8; }
   .app.no::before { content: "○ "; }
   .conectar { display: inline-block; margin-top: 10px; padding: 8px 14px; border-radius: 999px; font-size: 13px;
-              color: var(--color); border: 1px solid var(--color); text-decoration: none; }
+              color: var(--color); border: 1px solid var(--color); background: transparent; }
   #ayuda-apps { width: 100%; max-width: 760px; font-size: 12px; color: var(--suave); margin-top: 8px; line-height: 1.5; display: none; }
 </style>
 </head>
@@ -141,8 +141,8 @@
   <div class="titulo">Tus apps en esta laptop</div>
   <div class="apps" id="apps"></div>
   <div id="ayuda-apps">Ninguna app le habló todavía a Rojo. Toca <b>Conectar mis apps</b>: se abre una página con un
-    botón; tócalo y, cuando Chrome pregunte, dale <b>Permitir</b>. Es un solo permiso para las cinco.</div>
-  <a class="conectar" href="https://jcoronadoccorimanya08-jpg.github.io/rojo.html" target="_blank" rel="noopener">Conectar mis apps</a>
+    botón; tócalo y, cuando Chrome pregunte arriba, dale <b>Permitir</b>. Es un solo permiso para las cinco.</div>
+  <button class="conectar" id="conectar" type="button">Conectar mis apps</button>
 
   <footer>
     <button id="apagar">Apagar</button><br><br>
@@ -200,6 +200,7 @@
     b.onclick = () => fetch("/preguntar", { method: "POST", body: JSON.stringify({ texto: b.textContent }) });
   });
   $("apagar").onclick = () => fetch("/apagar", { method: "POST", body: "{}" });
+  $("conectar").onclick = () => fetch("/conectar", { method: "POST", body: "{}" });
   $("nucleo").onclick = () => fetch("/hablar", { method: "POST", body: "{}" });
   $("form").onsubmit = (ev) => {
     ev.preventDefault();

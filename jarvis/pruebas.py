@@ -357,6 +357,11 @@ def conectar_mis_apps():
         except urllib.error.HTTPError as e:
             return e.code, None
     assert post("/hola", apps.ORIGEN_APPS) == (204, apps.ORIGEN_APPS)   # la página puede leer la respuesta
+    abiertas.clear()
+    req = urllib.request.Request("http://127.0.0.1:8765/conectar", data=b"{}", method="POST",
+                                 headers={"Origin": jarvis.PROPIA})
+    assert urllib.request.urlopen(req, timeout=5).status == 200 and abiertas == [apps.PAGINA_CONECTAR], abiertas
+    assert post("/conectar", "https://malo.com")[0] == 403
     assert post("/hola", "https://malo.com")[0] == 403
     assert jarvis.ESTADO.get("permiso_apps") is True
 
