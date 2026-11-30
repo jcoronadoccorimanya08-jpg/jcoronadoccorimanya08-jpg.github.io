@@ -90,6 +90,31 @@ def conectar(url: str) -> str:
     return "¡Listo! El puente de Google está conectado: agenda al instante, Gmail y tu celular."
 
 
+def sincronizar_contactos() -> dict:
+    """Junta tus contactos de WhatsApp de la laptop y del celular: los dos lados quedan con todos."""
+    if not conectado():
+        return poderes.contactos()
+    en_google = llamar("contactos").get("contactos") or {}
+    locales = poderes.contactos()
+    juntos = {**en_google, **locales}
+    if juntos != locales:
+        poderes.guardar_config(contactos=juntos)
+    if juntos != en_google:
+        llamar("contactos", guardar=juntos)
+    return juntos
+
+
+def sincronizar_de_fondo():
+    import threading
+
+    def hacer():
+        try:
+            sincronizar_contactos()
+        except Exception as e:
+            print(f"   (No pude juntar los contactos con el celular: {str(e)[:80]})")
+    threading.Thread(target=hacer, daemon=True).start()
+
+
 # ---------------------------------------------------------------- agenda
 def _zona():
     return datetime.datetime.now().astimezone().tzinfo

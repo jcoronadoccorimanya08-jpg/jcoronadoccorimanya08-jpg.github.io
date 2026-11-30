@@ -369,6 +369,7 @@ DIAS_SIN_TILDE = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado",
 def que_dia(t: str):
     """De la frase saca (fecha, cuántos días, cómo decirlo)."""
     hoy = datetime.date.today()
+    t = re.sub(r"\b(en|de|por) la (manana|tarde|noche)\b", " ", t)     # «hoy en la mañana» no es «mañana»
     if "semana" in t:
         return hoy, 7, "esta semana"
     if "pasado manana" in t:
@@ -669,6 +670,9 @@ def guardar_contacto(nombre: str, numero: str):
     todos = contactos()
     todos[clave] = {"nombre": nombre_bonito(nombre), "numero": numero_ok}
     guardar_config(contactos=todos)
+    import puente
+    if puente.conectado():
+        puente.sincronizar_de_fondo()                # para que tu celular también lo tenga
     return f"Listo, guardé a {nombre_bonito(nombre)} con el número {numero_legible(numero_ok)}."
 
 
@@ -676,6 +680,13 @@ def buscar_contacto(nombre: str):
     import difflib
     clave = nombre_contacto(nombre)
     todos = contactos()
+    if clave and clave not in todos:
+        import puente
+        if puente.conectado():                       # quizás lo guardaste desde el celular
+            try:
+                todos = puente.sincronizar_contactos()
+            except Exception:
+                pass
     if clave in todos:
         return todos[clave]
     parecidos = [k for k in todos if clave and (k.startswith(clave) or clave.startswith(k))]
@@ -765,6 +776,12 @@ def ejecutar(texto: str):
     respuesta_puente = puente.orden(t)
     if respuesta_puente:
         return respuesta_puente
+
+    # Rojo de bolsillo: «conecta mi celular» muestra el código QR
+    if re.search(r"\b(conecta|conectar|vincula|pasa|pon|instala)\b.*\b(mi )?(celular|telefono|movil)\b", t) and \
+            not re.search(r"\b(whatsapp|mensaje|numero)\b", t):
+        import celular
+        return celular.mostrar_qr()
 
     # Modos (estudio, examen, buenas noches), «¿qué hay en mi pantalla?» y buscar tus archivos
     import archivos
@@ -893,7 +910,9 @@ def ejecutar(texto: str):
     # Clima
     if re.search(r"\b(clima|temperatura|llover|llueve|lluvia|calor|frio)\b|que tiempo hace|como esta el tiempo", t):
         m = re.search(r"\ben\s+([a-z ]+)$", t)
-        lugar = m.group(1).strip() if m and m.group(1).strip() not in ("la calle", "casa") else ciudad()
+        lugar = m.group(1).strip() if m and not re.fullmatch(
+            r"la (manana|tarde|noche|calle|semana)|el (dia|fin de semana|camino)|un rato|una hora|casa|mi casa|la u|"
+            r"la universidad", m.group(1).strip()) else ciudad()
         detalle = bool(re.search(r"llover|llueve|lluvia|pronostico|mas tarde|manana|en la tarde|en la noche|"
                                  r"va a hacer|mas informacion|detalle", t))
         try:

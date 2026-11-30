@@ -163,3 +163,20 @@ programa es tuyo y no está publicado; se acepta con Configuración avanzada →
 - **Buscar archivos** («busca el PDF de anemias», «¿dónde está el Excel de notas?», «abre el pdf de hemato
   clase»): por el nombre, en Escritorio, Documentos, Descargas, Imágenes, Videos, Música, OneDrive y tus carpetas
   de estudio. Luego «abre el 2».
+
+## Rojo de bolsillo: Rojo en tu celular (versión 31, `celular.py` + la carpeta `rojo-movil/` del sitio)
+
+App web para el celular: <https://jcoronadoccorimanya08-jpg.github.io/rojo-movil/>. Se conecta **una vez** con un
+código QR: en la laptop, «Rojo, conecta mi celular» o `jarvis.bat` → opción 16 (necesita el puente de Google,
+opción 15). El código lleva la dirección del puente y su clave; la página que lo muestra se borra sola en 90 segundos.
+Luego, en Chrome del celular: menú ⋮ → «Agregar a la pantalla principal».
+
+- Hablas tocando el círculo (dictado de Chrome) o escribiendo. Responde en voz alta con la voz del celular.
+- Rápido, sin IA: hora, fecha, agenda, correos, clima, WhatsApp («mándale a mi mamá que…»: deja el mensaje listo y
+  tú le das enviar), música (YouTube Music), abrir tus apps, «recuérdame en 20 minutos…» (queda en Google Calendar
+  con aviso: te suena el celular), buenas noches y buenos días.
+- Con IA (Groq a través de tu puente; la clave de Groq nunca está en el celular): conversar, agendar, mover y borrar
+  eventos (siempre pregunta antes), buscar en internet, armar hojas de Google, recordar cosas.
+- Los contactos de WhatsApp son los mismos en la laptop y el celular (se juntan solos por el puente).
+- En el celular solo se guarda (`rojo-movil.*`): la conexión con el puente, tu nombre, tu ciudad, tus ajustes y lo que
+  le pidas recordar. Pruebas: `node jarvis/pruebas_movil.js` (desde la carpeta del sitio; celular simulado).

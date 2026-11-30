@@ -32,6 +32,7 @@ echo 12. Probar y calibrar el microfono
 echo 13. Contactos de WhatsApp
 echo 14. Carpetas de estudio (tus PDFs)
 echo 15. Puente de Google (agenda al instante, Gmail y tu celular)
+echo 16. Rojo en tu celular (codigo QR)
 echo.
 set /p op=Elige un numero: 
 if "%op%"=="1" python jarvis.py --texto
@@ -49,4 +50,5 @@ if "%op%"=="12" python jarvis.py --microfono
 if "%op%"=="13" python jarvis.py --contactos
 if "%op%"=="14" python jarvis.py --estudio
 if "%op%"=="15" python jarvis.py --puente
+if "%op%"=="16" python jarvis.py --celular
 pause

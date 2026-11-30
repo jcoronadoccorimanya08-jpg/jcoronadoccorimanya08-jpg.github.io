@@ -582,7 +582,7 @@ def lista_de_archivos_y_version_al_dia():
         return
     if not seguidos:
         return
-    seguidos = set(seguidos) - {".gitignore", "VERSION", "pruebas.py", "pruebas_puente.js"}
+    seguidos = set(seguidos) - {".gitignore", "VERSION", "pruebas.py", "pruebas_puente.js", "pruebas_movil.js"}
     nuevos = {f.name for f in origen.iterdir() if f.is_file()} & (lista | seguidos)
     assert lista >= seguidos, f"Faltan en ARCHIVOS: {seguidos - lista}"
     assert lista <= nuevos | {"ARCHIVOS"}, f"ARCHIVOS nombra archivos que no existen: {lista - nuevos}"
@@ -956,6 +956,38 @@ def buscar_archivos_por_nombre_y_abrir_por_numero():
     finally:
         archivos.carpetas, archivos.abrir = original, original_abrir
         shutil.rmtree(raiz, ignore_errors=True)
+
+
+@prueba
+def celular_se_conecta_con_un_codigo_que_se_borra_solo():
+    import base64
+    import celular
+    import puente
+    limpiar_config()
+    assert "opción 15" in celular.mostrar_qr()
+    poderes.guardar_config(nombre="señor Coronado", ciudad="Cochabamba",
+                           puente={"url": "https://script.google.com/macros/s/x/exec", "clave": "k" * 43})
+    enlace = celular.enlace()
+    assert enlace.startswith(f"{poderes.SITIO}/rojo-movil/#c=")
+    codigo = enlace.split("#c=")[1]
+    datos = json.loads(base64.urlsafe_b64decode(codigo + "=" * (-len(codigo) % 4)))
+    assert datos == {"u": "https://script.google.com/macros/s/x/exec", "k": "k" * 43, "n": "señor Coronado",
+                     "ci": "Cochabamba", "a": "Rojo"}, datos
+    abiertas, borrar = [], []
+    original_url, original_timer = poderes.abrir_url, threading.Timer
+    poderes.abrir_url = lambda url, *a, **k: abiertas.append(url)
+    threading.Timer = lambda segundos, f: types.SimpleNamespace(start=lambda: borrar.append((segundos, f)))
+    try:
+        assert poderes.ejecutar("Rojo, conecta mi celular").startswith("Te puse el código en la pantalla")
+        pagina = Path(jarvis.CARPETA) / "celular_qr.html"
+        assert abiertas == [pagina.as_uri()] and "<svg" in pagina.read_text(encoding="utf-8")
+        assert borrar[0][0] == 90
+        borrar[0][1]()
+        assert not pagina.exists()
+        assert poderes.ejecutar("Mándale un mensaje a mi celular que ya llegué") != "Te puse el código en la pantalla"
+    finally:
+        poderes.abrir_url, threading.Timer = original_url, original_timer
+        puente.PENDIENTE.clear()
 
 
 # ---------------------------------------------------------------- correr

@@ -1,0 +1,22 @@
+{
+  "name": "Rojo de bolsillo",
+  "short_name": "Rojo",
+  "description": "Tu asistente de voz: agenda, correos, clima, recordatorios, WhatsApp y más.",
+  "id": "/rojo-movil/",
+  "start_url": "/rojo-movil/?app=1",
+  "scope": "/rojo-movil/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "lang": "es-BO",
+  "background_color": "#05080d",
+  "theme_color": "#05080d",
+  "icons": [
+    { "src": "icono-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icono-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icono-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Hablar con Rojo", "short_name": "Hablar", "url": "/rojo-movil/?hablar=1",
+      "icons": [{ "src": "icono-192.png", "sizes": "192x192", "type": "image/png" }] }
+  ]
+}

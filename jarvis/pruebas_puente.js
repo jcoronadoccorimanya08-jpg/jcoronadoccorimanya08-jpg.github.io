@@ -16,6 +16,7 @@ function evento(titulo, inicio, fin, todoElDia = false) {
     getAllDayStartDate() { return this.inicio; },
     getDescription() { return this.descripcion; }, setDescription(d) { this.descripcion = d; },
     setTime(i, f) { this.inicio = i; this.fin = f; }, setAllDayDate(d) { this.inicio = d; },
+    removeAllReminders() { this.avisos = []; }, addPopupReminder(m) { this.avisos.push(m); },
     deleteEvent() { eventos = eventos.filter((e) => e !== this); hecho.push('borrado ' + this.titulo); },
   };
   eventos.push(ev);
@@ -84,6 +85,9 @@ assert.strictEqual(pedir({ accion: 'borrar_evento', clave: CLAVE, id: segunda.id
   'Ese evento ya cambió o ya no está.');
 const todoElDia = pedir({ accion: 'crear_evento', clave: CLAVE, titulo: 'Feria', inicio: '2026-12-05T12:00:00-04:00', todo_el_dia: true });
 assert.strictEqual(todoElDia.evento.fecha, '2026-12-05');
+const recordatorio = pedir({ accion: 'crear_evento', clave: CLAVE, titulo: '⏰ Sacar la ropa', inicio: manana.toISOString(), aviso: 0 });
+assert.deepStrictEqual(eventos.find((e) => e.id === recordatorio.evento.id).avisos, [0]);
+assert.strictEqual(pedir({ accion: 'hola', clave: CLAVE }).version, 2);
 
 const correos = pedir({ accion: 'correos', clave: CLAVE }).correos;
 assert.deepStrictEqual([correos[0].asunto, correos[0].resumen], ['Suspensión de clases', 'Mañana no hay clases.']);

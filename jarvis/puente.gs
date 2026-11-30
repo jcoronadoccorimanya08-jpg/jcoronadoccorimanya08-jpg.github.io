@@ -8,7 +8,7 @@
  *
  * Este código no tiene ningún dato tuyo: es el mismo para cualquiera.
  */
-var VERSION_PUENTE = 1;
+var VERSION_PUENTE = 2;
 
 function doGet() {
   return salida_({ ok: true, puente: 'Rojo', version: VERSION_PUENTE });
@@ -93,6 +93,10 @@ function crearEvento_(p) {
     ? cal.createAllDayEvent(p.titulo, inicio)
     : cal.createEvent(p.titulo, inicio, p.fin ? new Date(p.fin) : new Date(inicio.getTime() + 36e5));
   if (p.descripcion) ev.setDescription(p.descripcion);
+  if (p.aviso !== undefined && p.aviso !== null && p.aviso !== '') {   // para recordatorios: te avisa el celular
+    ev.removeAllReminders();
+    ev.addPopupReminder(Math.max(0, Number(p.aviso) || 0));
+  }
   return { evento: evento_(ev) };
 }
 

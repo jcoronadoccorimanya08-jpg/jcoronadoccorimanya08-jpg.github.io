@@ -962,7 +962,10 @@ def conectar_puente():
     print("     Configuración avanzada > Ir a Puente de Rojo > Permitir. (Es tu propio programa, en tu cuenta.)")
     print("  5. Copia la «URL de la aplicación web» (termina en /exec).\n")
     url = input("Pega aquí la URL: ").strip()
-    print(puente.conectar(url))
+    resultado = puente.conectar(url)
+    print(resultado)
+    if resultado.startswith("¡Listo!"):
+        print("\nPara tener a Rojo en tu celular: jarvis.bat, opción 16 (o dile «Rojo, conecta mi celular»).")
 
 
 def conectar_calendario():
@@ -1056,6 +1059,7 @@ def main():
     p.add_argument("--contactos", action="store_true", help="contactos de WhatsApp")
     p.add_argument("--estudio", action="store_true", help="carpetas de estudio (tus PDFs)")
     p.add_argument("--puente", action="store_true", help="conectar el puente de Google")
+    p.add_argument("--celular", action="store_true", help="Rojo en tu celular (código QR)")
     modo = p.parse_args()
 
     if modo.clave:
@@ -1080,6 +1084,11 @@ def main():
         return manejar_estudio()
     if modo.puente:
         return conectar_puente()
+    if modo.celular:
+        import celular
+        print(celular.mostrar_qr())
+        input("\nCuando tu celular diga «¡Listo!», aprieta Enter para cerrar esto. ")
+        return
 
     global MODELO_IA
     if not modo.texto and rojo_ya_abierto():
@@ -1144,6 +1153,9 @@ def main():
     threading.Thread(target=poderes.renovar_accesos, daemon=True).start()  # sin «¿Ejecutar?» al prender
     import estudio
     threading.Thread(target=estudio.indice, daemon=True).start()           # lee tus apuntes de fondo
+    import puente
+    if puente.conectado():
+        puente.sincronizar_de_fondo()                # tus contactos, iguales en la laptop y el celular
     oido = Oido()
     activacion = None if modo.voz else Activacion(oido)
     import numpy as np
