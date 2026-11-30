@@ -36,18 +36,22 @@
   <p id="texto">Revisando…</p>
   <button id="boton" class="oculto" type="button">Conectar con Rojo</button>
   <ol id="pasos" class="oculto">
-    <li>Toca el ícono que está a la izquierda de la dirección, arriba.</li>
+    <li>Toca el ícono que está a la izquierda de la dirección, arriba (parece dos rayitas o un candado).</li>
     <li>Entra a <b>Configuración del sitio</b>.</li>
-    <li>Busca <b>«Acceso a la red local»</b> o <b>«Apps en este dispositivo»</b> y ponlo en <b>Permitir</b>.</li>
-    <li>Vuelve aquí y recarga la página (F5).</li>
+    <li>Baja hasta el <b>final</b> de la lista de permisos y busca <b>«Apps en el dispositivo»</b>
+      (en inglés, <b>«Apps on device»</b>). Ponlo en <b>Permitir</b>.</li>
+    <li>Vuelve a esta pestaña, recarga la página (F5) y toca <b>Conectar con Rojo</b>.</li>
   </ol>
+  <p id="atajo" class="oculto">Justo encima está «Red local» (en inglés, «Local network»): ese no hace falta.</p>
   <small>Esto solo sirve en la laptop donde vive Rojo. Tus apps le mandan a Rojo el mismo resumen que a su widget,
     sin salir de tu laptop. Un solo permiso sirve para las cinco apps.</small>
 </main>
 <script>
   const ROJO = "http://127.0.0.1:8765/hola";
   const $ = (id) => document.getElementById(id);
+  let intentando = false;
 
+  // Habla con Rojo. Si Chrome está preguntando por el permiso, esto espera hasta que respondas.
   async function hablarConRojo() {
     try {
       const r = await fetch(ROJO, { method: "POST", mode: "cors", body: "hola", headers: { "Content-Type": "text/plain" } });
@@ -55,6 +59,11 @@
     } catch {
       return false;
     }
+  }
+
+  // Lo mismo, pero sin esperar más de `ms` (para revisar al abrir la página sin quedarse colgado).
+  function hablarRapido(ms) {
+    return Promise.race([hablarConRojo(), new Promise((listo) => setTimeout(() => listo(false), ms))]);
   }
 
   async function permiso() {
@@ -75,29 +84,57 @@
     $("texto").textContent = texto;
     $("boton").classList.toggle("oculto", !boton);
     $("pasos").classList.toggle("oculto", !pasos);
+    $("atajo").classList.toggle("oculto", !pasos);
   }
 
-  async function revisar(tocado) {
-    if (await hablarConRojo()) {
-      mostrar("ok", "¡Listo, conectado!", "Tus apps ya pueden hablar con Rojo. Abre tus apps en Chrome y pregúntale: «Rojo, ¿cómo van mis apps?».");
-      return;
+  function conectado() {
+    mostrar("ok", "¡Listo, conectado!", "Tus apps ya pueden hablar con Rojo. Abre tus apps en Chrome, recárgalas (F5) " +
+      "y pregúntale: «Rojo, ¿cómo van mis apps?».");
+  }
+
+  async function noConecto() {
+    const estado = await permiso();
+    if (estado === "granted") {
+      mostrar("mal", "Rojo no contesta", "Chrome ya da el permiso, pero Rojo no responde. ¿Está prendido? " +
+        "Ábrelo con el ícono del escritorio y vuelve a tocar el botón.", { boton: true });
+    } else {
+      mostrar("mal", "Falta el permiso de Chrome", "Dalo a mano así (y revisa que Rojo esté prendido):", { boton: true, pasos: true });
     }
+  }
+
+  // Al tocar el botón: Chrome muestra su pregunta arriba, junto a la dirección. Mientras no la respondas,
+  // aquí se ve qué hacer; si en 6 segundos no pasa nada, se muestran los pasos para darlo a mano.
+  async function conectar() {
+    if (intentando) return;
+    intentando = true;
+    mostrar("", "Mira arriba, junto a la dirección", "Chrome te está preguntando si este sitio puede hablar con " +
+      "apps de tu laptop. Dale «Permitir».");
+    const aviso = setTimeout(() => {
+      mostrar("", "¿No ves la pregunta de Chrome?", "Puede ser un íconito pequeño junto a la dirección: tócalo y dale " +
+        "«Permitir». Si no aparece nada, dalo a mano así:", { pasos: true });
+    }, 6000);
+    const ok = await hablarConRojo();
+    clearTimeout(aviso);
+    intentando = false;
+    if (ok) conectado(); else await noConecto();
+  }
+
+  // Al abrir la página: sin hacer preguntas, solo ver cómo está.
+  async function revisarAlAbrir() {
     const estado = await permiso();
     if (estado === "denied") {
-      mostrar("mal", "Chrome lo bloqueó", "Hay que permitirlo una vez, así:", { pasos: true });
-    } else if (estado === "granted") {
-      mostrar("mal", "Rojo no contesta", "Chrome ya da permiso, pero Rojo no responde. ¿Está prendido? " +
-        "Ábrelo con el ícono del escritorio y vuelve a tocar el botón.", { boton: true });
-    } else if (tocado) {
-      mostrar("mal", "Falta el permiso de Chrome", "Si Chrome te preguntó, dale «Permitir» y toca otra vez el botón. " +
-        "Si no te preguntó, permítelo así (y revisa que Rojo esté prendido):", { boton: true, pasos: true });
-    } else {
-      mostrar("", "Conectar tus apps con Rojo", "Toca el botón y, cuando Chrome pregunte, dale «Permitir».", { boton: true });
+      mostrar("mal", "Chrome lo tiene bloqueado", "Hay que permitirlo una vez, así:", { pasos: true });
+      return;
     }
+    if (estado === "granted" || estado === "desconocido") {
+      if (await hablarRapido(2500)) return conectado();
+      if (estado === "granted") return noConecto();
+    }
+    mostrar("", "Conectar tus apps con Rojo", "Toca el botón y, cuando Chrome pregunte arriba, dale «Permitir».", { boton: true });
   }
 
-  $("boton").onclick = () => revisar(true);
-  revisar(false);
+  $("boton").onclick = conectar;
+  revisarAlAbrir();
 </script>
 </body>
 </html>
