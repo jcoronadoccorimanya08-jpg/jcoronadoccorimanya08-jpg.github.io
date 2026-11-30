@@ -186,6 +186,13 @@ class Cerebro:
         import ollama
         self.ollama = ollama
         self.historial = []
+        self.nube = None
+        import nube
+        if nube.leer_clave():
+            try:
+                self.nube = nube.Nube(PERSONALIDAD, leer_memoria, recordar, olvidar)
+            except Exception as e:
+                print(f"No pude conectar a Claude ({e}). Uso el cerebro local.")
 
     def sistema(self):
         recuerdos = "\n".join(f"- ({m['fecha']}) {m['dato']}" for m in leer_memoria()) or "(nada todavía)"
@@ -209,6 +216,12 @@ class Cerebro:
             self.historial += [{"role": "user", "content": texto},
                                {"role": "assistant", "content": hecho}]
             return hecho
+        if self.nube:
+            try:
+                return self.nube.responder(texto)
+            except Exception as e:
+                print(f"   (Claude no respondió: {str(e)[:100]}. Uso el cerebro local.)")
+                self.nube.mensajes = []
         tema = tema_de_noticias(texto)
         if tema:
             try:
@@ -574,6 +587,7 @@ def main():
     p.add_argument("--voces", action="store_true", help="escuchar y elegir la voz")
     p.add_argument("--calendario", action="store_true", help="conectar Google Calendar")
     p.add_argument("--inicio", action="store_true", help="nombre, ciudad y encender con Windows")
+    p.add_argument("--claude", action="store_true", help="conectar Claude como cerebro en la nube")
     modo = p.parse_args()
 
     if modo.clave:
@@ -584,6 +598,9 @@ def main():
         return conectar_calendario()
     if modo.inicio:
         return configurar_inicio()
+    if modo.claude:
+        import nube
+        return nube.guardar_clave()
 
     global MODELO_IA
     cerebro = Cerebro()
@@ -603,7 +620,13 @@ def main():
         if not elegido:
             sys.exit(f"No hay ningún cerebro descargado. Corre:  ollama pull {MODELO_IA}")
         MODELO_IA = elegido
-    print(f"Cerebro: {MODELO_IA}   |   Reloj de la laptop: {ver_hora()}   |   Versión 10")
+    if cerebro.nube:
+        import nube
+        MODELO_IA_VISIBLE = {"claude-opus-5-5": "Claude Opus 5.5", "claude-haiku-5-5": "Claude Haiku 5.5"}.get(
+            nube.modelo(), nube.modelo())
+    else:
+        MODELO_IA_VISIBLE = MODELO_IA
+    print(f"Cerebro: {MODELO_IA_VISIBLE}   |   Reloj de la laptop: {ver_hora()}   |   Versión 11")
 
     if modo.texto:
         poderes.AVISAR = lambda aviso: print(f"\n\a⏰ Jarvis: {aviso}\nTú: ", end="")
@@ -615,7 +638,7 @@ def main():
 
     boton, candado = threading.Event(), threading.Lock()
     if modo.pantalla:
-        cambiar(cerebro=MODELO_IA)
+        cambiar(cerebro=MODELO_IA_VISIBLE)
         print("Abriendo la pantalla de Jarvis en tu navegador...")
     voz = Voz()
     cambiar(voz=voz.nombre)

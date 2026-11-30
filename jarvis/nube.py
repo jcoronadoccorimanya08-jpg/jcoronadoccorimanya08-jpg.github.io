@@ -1,0 +1,163 @@
+"""
+Cerebro en la nube: Claude (Anthropic).
+
+Se activa solo si existe clave_claude.txt (jarvis.bat, opción 10). Con él, lo que
+le dices a Jarvis (y tus recuerdos de memoria.json) viaja a Anthropic para que
+Claude lo piense. Si no hay internet o la clave falla, Jarvis vuelve a Ollama.
+"""
+
+import datetime
+from pathlib import Path
+
+import poderes
+
+CARPETA = Path(__file__).parent
+ARCHIVO_CLAVE = CARPETA / "clave_claude.txt"      # privado: no se sube a GitHub
+MAX_MENSAJES = 40                                  # luego empieza una conversación nueva
+
+HERRAMIENTAS = [
+    {"type": "web_search_20260209", "name": "web_search", "max_uses": 3},
+    {"name": "poner_musica", "description": "Pone una canción, artista o tipo de música en YouTube Music.",
+     "input_schema": {"type": "object", "properties": {"que": {"type": "string"}}, "required": ["que"]}},
+    {"name": "controlar_musica", "description": "Pausa/continúa, pasa a la siguiente o vuelve a la anterior canción.",
+     "input_schema": {"type": "object", "properties": {
+         "accion": {"type": "string", "enum": ["pausa", "siguiente", "anterior"]}}, "required": ["accion"]}},
+    {"name": "volumen", "description": "Sube, baja o silencia el volumen de la laptop.",
+     "input_schema": {"type": "object", "properties": {
+         "accion": {"type": "string", "enum": ["subir", "bajar", "silencio"]}}, "required": ["accion"]}},
+    {"name": "abrir", "description": "Abre un programa (Word, Excel, calculadora, Chrome...) o una app del usuario "
+                                     "(Rachas, Val Q, Bitácora, BilleFlash, Diario, Focus Flow, Gmail, YouTube).",
+     "input_schema": {"type": "object", "properties": {"que": {"type": "string"}}, "required": ["que"]}},
+    {"name": "agenda", "description": "Lee los eventos del Google Calendar del usuario.",
+     "input_schema": {"type": "object", "properties": {
+         "dia": {"type": "string", "enum": ["hoy", "mañana", "pasado mañana"]}}, "required": ["dia"]}},
+    {"name": "clima", "description": "Clima actual y de hoy en una ciudad.",
+     "input_schema": {"type": "object", "properties": {"ciudad": {"type": "string"}}, "required": ["ciudad"]}},
+    {"name": "recordatorio", "description": "Avisa al usuario con voz dentro de unos minutos.",
+     "input_schema": {"type": "object", "properties": {
+         "minutos": {"type": "number"}, "que": {"type": "string"}}, "required": ["minutos", "que"]}},
+    {"name": "recordar", "description": "Guarda para siempre un dato del usuario (examen, gustos, personas...).",
+     "input_schema": {"type": "object", "properties": {"dato": {"type": "string"}}, "required": ["dato"]}},
+    {"name": "olvidar", "description": "Borra los recuerdos que contengan ese texto.",
+     "input_schema": {"type": "object", "properties": {"dato": {"type": "string"}}, "required": ["dato"]}},
+    {"name": "apagar_laptop", "description": "Programa el apagado o reinicio de la laptop. Úsalo solo si lo pide claramente.",
+     "input_schema": {"type": "object", "properties": {
+         "minutos": {"type": "number"}, "reiniciar": {"type": "boolean"}}, "required": ["minutos"]}},
+    {"name": "cancelar_apagado", "description": "Cancela un apagado programado.",
+     "input_schema": {"type": "object", "properties": {}}},
+]
+
+
+def leer_clave():
+    try:
+        return ARCHIVO_CLAVE.read_text(encoding="utf-8").strip() or None
+    except FileNotFoundError:
+        return None
+
+
+def modelo():
+    return poderes.config().get("modelo_claude", "claude-opus-5-5")
+
+
+class Nube:
+    def __init__(self, personalidad, leer_memoria, recordar, olvidar):
+        import anthropic
+        self.anthropic = anthropic
+        self.cliente = anthropic.Anthropic(api_key=leer_clave(), timeout=60, max_retries=1)
+        self.personalidad = personalidad
+        self.leer_memoria = leer_memoria
+        self.acciones = {
+            "poner_musica": lambda que: poderes.poner_musica(que),
+            "controlar_musica": lambda accion: "Listo." if poderes.tecla(accion) else "Solo funciona en Windows.",
+            "volumen": lambda accion: "Listo." if poderes.tecla(accion, 1 if accion == "silencio" else 5)
+                                      else "Solo funciona en Windows.",
+            "abrir": lambda que: poderes.abrir(poderes.limpiar(que)) or f"No encontré {que} en la laptop.",
+            "agenda": lambda dia: poderes.leer_agenda(poderes.limpiar(dia)),
+            "clima": lambda ciudad: poderes.clima(ciudad),
+            "recordatorio": lambda minutos, que: poderes.recordar_en(float(minutos), que),
+            "recordar": lambda dato: recordar(dato),
+            "olvidar": lambda dato: olvidar(dato),
+            "apagar_laptop": lambda minutos, reiniciar=False: poderes.ejecutar(
+                f"{'reinicia' if reiniciar else 'apaga'} la laptop en {int(minutos) or 1} minutos"),
+            "cancelar_apagado": lambda: poderes.ejecutar("cancela el apagado"),
+        }
+        self.mensajes = []
+
+    def _sistema(self):
+        quien = poderes.nombre() or "el usuario"
+        return (f"{self.personalidad}\n\nLe hablas a {quien}. Vive en {poderes.ciudad()}. "
+                "Tienes herramientas para controlar su laptop, su música, su agenda y para buscar en internet: "
+                "úsalas cuando sirvan, sin pedir permiso para cosas simples. Para datos actuales "
+                "(noticias, precios, resultados, horarios) busca en internet antes de responder. "
+                "Al usar resultados de internet, resume con tus palabras, sin enlaces ni citas.")
+
+    def _contexto(self):
+        """Lo que cambia cada vez va en el mensaje del usuario, para no romper la caché del sistema."""
+        recuerdos = "\n".join(f"- ({m['fecha']}) {m['dato']}" for m in self.leer_memoria()) or "(nada todavía)"
+        dias = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+        ahora = datetime.datetime.now()
+        return (f"[Ahora: {dias[ahora.weekday()]} {ahora:%d/%m/%Y %H:%M}. "
+                f"Lo que recuerdas del usuario:\n{recuerdos}]\n\n")
+
+    def responder(self, texto: str) -> str:
+        if len(self.mensajes) > MAX_MENSAJES:
+            self.mensajes = []                       # conversación nueva (no se recorta la anterior)
+        self.mensajes.append({"role": "user", "content": self._contexto() + texto})
+        for _ in range(8):
+            extra = {}
+            if modelo().startswith("claude-opus"):    # si Opus declina, Anthropic reintenta con otro modelo
+                extra = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
+            r = self.cliente.beta.messages.create(
+                model=modelo(),
+                max_tokens=16000,
+                system=self._sistema(),
+                tools=HERRAMIENTAS,
+                output_config={"effort": poderes.config().get("esfuerzo_claude", "low")},
+                messages=self.mensajes,
+                **extra,
+            )
+            self.mensajes.append({"role": "assistant", "content": r.content})
+            if r.stop_reason == "refusal":
+                return "Con eso no te puedo ayudar."
+            if r.stop_reason == "pause_turn":         # la búsqueda en internet sigue en curso
+                continue
+            pedidos = [b for b in r.content if b.type == "tool_use"]
+            if not pedidos:
+                return " ".join(b.text for b in r.content if b.type == "text").strip()
+            resultados = []
+            for p in pedidos:
+                try:
+                    salida = str(self.acciones[p.name](**(p.input or {})))
+                    error = False
+                except Exception as e:
+                    salida, error = f"Error: {e}", True
+                print(f"   [claude -> {p.name}{p.input} -> {salida[:80]}]")
+                resultados.append({"type": "tool_result", "tool_use_id": p.id,
+                                   "content": salida, "is_error": error})
+            self.mensajes.append({"role": "user", "content": resultados})
+        return "Me tomó demasiados pasos. ¿Me lo pides de otra forma?"
+
+
+def guardar_clave():
+    print("Conectar a Claude como cerebro de Jarvis (más inteligente, con internet).")
+    print("  1. Entra a console.anthropic.com y crea tu cuenta.")
+    print("  2. Settings > Billing: agrega saldo (es prepago: pagas solo lo que usas).")
+    print("  3. Settings > API Keys > Create Key. Cópiala.")
+    print("  La clave se guarda solo en esta carpeta. Déjala vacía para desconectar Claude.\n")
+    clave = input("Clave de Claude: ").strip()
+    if not clave:
+        if ARCHIVO_CLAVE.exists():
+            ARCHIVO_CLAVE.unlink()
+        print("Claude desconectado. Jarvis usa el cerebro local.")
+        return
+    ARCHIVO_CLAVE.write_text(clave, encoding="utf-8")
+    print("\nModelo: 1 = Opus 5.5 (el más inteligente, ~1 centavo por respuesta)")
+    print("        2 = Haiku 5.5 (muy rápido y unas 40 veces más barato)")
+    poderes.guardar_config(modelo_claude="claude-haiku-5-5" if input("Elige 1 o 2 [1]: ").strip() == "2"
+                           else "claude-opus-5-5")
+    print("Probando...")
+    try:
+        prueba = Nube("Eres Jarvis. Responde en una frase, en español.", lambda: [], str, str)
+        print("Claude dice:", prueba.responder("Salúdame y dime que ya estás conectado."))
+    except Exception as e:
+        print(f"No funcionó: {e}")

@@ -4,3 +4,4 @@ __pycache__/
 .venv/
 clave_elevenlabs.txt
 config.json
+clave_claude.txt

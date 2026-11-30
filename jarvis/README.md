@@ -73,3 +73,11 @@ El modelo decide solo cuándo usarla.
 | «Noticias de Cochabamba» | Titulares de Google Noticias |
 
 Archivos privados que **no** se suben a GitHub: `clave_elevenlabs.txt`, `config.json` (voz elegida y la dirección secreta del calendario) y `memoria.json`.
+
+## Cerebro en la nube: Claude (versión 11, `nube.py`)
+
+Opción 10 de `jarvis.bat`. Necesita una clave de console.anthropic.com (prepago, se paga por uso).
+Las órdenes conocidas (hora, música, volumen…) se siguen haciendo en la laptop, gratis; todo lo demás
+lo piensa Claude, que también puede buscar en internet. Con Claude conectado, lo que le dices y tus
+recuerdos viajan a Anthropic. Si no hay internet, Jarvis vuelve solo a Ollama. La clave queda en
+`clave_claude.txt`, que no se sube a GitHub.
