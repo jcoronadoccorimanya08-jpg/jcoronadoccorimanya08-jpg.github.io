@@ -29,7 +29,8 @@ from pathlib import Path
 CARPETA = Path(__file__).parent
 MODELO_IA = "qwen2.5:7b"          # cámbialo por "llama3.2:3b" si tu laptop va lenta
 MODELO_OIDO = "small"             # "base" = más rápido, "medium" = más preciso
-VOZ = "es_MX-claude-high"         # voz de Piper en español
+VOZ = "es_MX-ald-medium"          # voz de hombre. Otras: "es_ES-davefx-medium" (España, hombre)
+VELOCIDAD_VOZ = 0.85              # menos = habla más rápido (1.0 = normal)
 ARCHIVO_MEMORIA = CARPETA / "memoria.json"
 SENSIBILIDAD_ACTIVACION = 0.5     # bájalo a 0.3 si no te escucha, súbelo si se activa solo
 FRECUENCIA = 16000                # Whisper y openWakeWord trabajan a 16 kHz
@@ -115,6 +116,30 @@ DEFINICIONES = [
 ]
 
 
+def buscar_noticias(tema: str, cuantas=5):
+    """Titulares de Google Noticias. Es lo único que sale a internet, y solo lleva el tema."""
+    import urllib.parse
+    import xml.etree.ElementTree as ET
+    url = ("https://news.google.com/rss/search?q=" + urllib.parse.quote(tema)
+           + "&hl=es-419&gl=PE&ceid=PE:es-419")
+    pedido = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(pedido, timeout=10) as r:
+        items = ET.fromstring(r.read()).findall("./channel/item")[:cuantas]
+    return [i.findtext("title", "") for i in items]
+
+
+def tema_de_noticias(texto: str):
+    """'¿Qué noticias hay de Cochabamba?' -> 'Cochabamba'. None si no pide noticias."""
+    t = texto.lower()
+    if "noticia" not in t:
+        return None
+    for palabra in (" sobre ", " de ", " del ", " en "):
+        if palabra in t:
+            tema = texto[t.rindex(palabra) + len(palabra):]
+            return tema.strip(" ?¿.!¡,") or "Perú"
+    return "Perú"
+
+
 def respuesta_directa(texto: str):
     """La hora y la fecha se contestan con el reloj de la laptop: la IA a veces las inventa."""
     t = texto.lower().replace("¿", "").replace("?", "").replace("é", "e").replace("í", "i")
@@ -146,11 +171,22 @@ class Cerebro:
             self.historial += [{"role": "user", "content": texto},
                                {"role": "assistant", "content": directa}]
             return directa
+        tema = tema_de_noticias(texto)
+        if tema:
+            try:
+                titulares = buscar_noticias(tema)
+            except Exception:
+                return "No pude conectarme a las noticias. Revisa tu internet."
+            if not titulares:
+                return f"No encontré noticias sobre {tema}."
+            print("   [noticias: " + " | ".join(titulares) + "]")
+            texto = (f"{texto}\n\nTitulares de hoy sobre {tema}:\n- " + "\n- ".join(titulares)
+                     + "\n\nResume estos titulares en dos o tres frases, sin inventar nada más.")
         self.historial.append({"role": "user", "content": texto})
         self.historial = self.historial[-20:]          # memoria corta: últimos 20 mensajes
         for _ in range(5):                              # hasta 5 rondas de herramientas
             r = self.ollama.chat(model=MODELO_IA, messages=[self.sistema(), *self.historial],
-                                 tools=DEFINICIONES)
+                                 tools=DEFINICIONES, keep_alive="30m")
             msg = r.message
             self.historial.append(msg)
             if not msg.tool_calls:
@@ -195,7 +231,8 @@ class Voz:
             return
         trozos = []
         if hasattr(self.voz, "synthesize_wav"):          # piper-tts 1.3 o más nuevo
-            for parte in self.voz.synthesize(texto):
+            from piper import SynthesisConfig
+            for parte in self.voz.synthesize(texto, SynthesisConfig(length_scale=VELOCIDAD_VOZ)):
                 trozos.append(parte.audio_int16_array)
         else:                                            # versiones anteriores
             trozos.append(self.np.frombuffer(b"".join(self.voz.synthesize_stream_raw(texto)),
@@ -238,7 +275,7 @@ class Oido:
         audio = self.grabar()
         if audio is None:
             return ""
-        partes, _ = self.modelo.transcribe(audio, language="es", vad_filter=True)
+        partes, _ = self.modelo.transcribe(audio, language="es", vad_filter=True, beam_size=1)
         return " ".join(p.text for p in partes).strip()
 
 
@@ -264,9 +301,10 @@ class Activacion:
 
 
 def pitido(sd, np):
-    t = np.linspace(0, 0.12, int(FRECUENCIA * 0.12), False)
-    sd.play((np.sin(2 * np.pi * 880 * t) * 0.3).astype(np.float32), FRECUENCIA)
+    t = np.linspace(0, 0.25, int(44100 * 0.25), False)
+    sd.play((np.sin(2 * np.pi * 1000 * t) * 0.6).astype(np.float32), 44100)
     sd.wait()
+    print("🎙️  Te escucho... habla ahora")
 
 
 # ----------------------------------------------------------------- arranque
@@ -288,7 +326,7 @@ def main():
         if not elegido:
             sys.exit(f"No hay ningún cerebro descargado. Corre:  ollama pull {MODELO_IA}")
         MODELO_IA = elegido
-    print(f"Cerebro: {MODELO_IA}   |   Reloj de la laptop: {ver_hora()}   |   Versión 4")
+    print(f"Cerebro: {MODELO_IA}   |   Reloj de la laptop: {ver_hora()}   |   Versión 5")
 
     if modo.texto:
         print("Jarvis listo (modo texto). Escribe 'salir' para terminar.")
@@ -312,6 +350,7 @@ def main():
             pitido(sd, np)
             texto = oido.escuchar()
             if not texto:
+                print("(No te escuché. Intenta otra vez, más cerca del micrófono.)")
                 continue
             print("Tú:", texto)
             if any(x in texto.lower() for x in ("apágate", "apagate", "descansa jarvis")):
