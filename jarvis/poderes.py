@@ -408,7 +408,7 @@ def pronostico_datos(lugar: str):
     return g["name"], datos
 
 
-def clima(lugar: str, detalle=False):
+def clima(lugar: str, detalle=False, rango=True):
     """Corto: cómo está AHORA y la mínima/máxima de hoy. Con detalle: el pronóstico de las próximas horas."""
     nombre_lugar, datos = pronostico_datos(lugar)
     if not datos:
@@ -426,8 +426,9 @@ def clima(lugar: str, detalle=False):
         nubes = ahora.get("cloud_cover", 50)
         cielo = "despejado" if nubes < 20 else "parcialmente nublado" if nubes < 60 else "nublado"
         cielo += ", con lluvia" if ahora.get("precipitation", 0) >= 0.2 else ", sin lluvia"
-    texto = (f"En {nombre_lugar} hay {temp} grados, {cielo}. "
-             f"Hoy entre {round(dia['temperature_2m_min'][0])} y {round(dia['temperature_2m_max'][0])} grados.")
+    texto = f"En {nombre_lugar} hay {temp} grados, {cielo}."
+    if rango or detalle:
+        texto += f" Hoy entre {round(dia['temperature_2m_min'][0])} y {round(dia['temperature_2m_max'][0])} grados."
     if not detalle:
         return texto
 
@@ -579,6 +580,12 @@ def ejecutar(texto: str):
             subprocess.run(["rundll32.exe", "user32.dll,LockWorkStation"])
         return "Bloqueando."
 
+    # Tus apps: "¿cómo va mi racha?", "¿cuánto gasté hoy?", "¿cuánto estudié?", "¿qué pagos tengo?"
+    import apps
+    respuesta_apps = apps.preguntar(t)
+    if respuesta_apps:
+        return respuesta_apps
+
     # Focus Flow
     if "focus" in t or "pomodoro" in t or re.search(r"\b(sesion de estudio|a estudiar|empezar a estudiar|"
                                                     r"empieza a estudiar|modo estudio)\b", t):
@@ -700,7 +707,7 @@ def saludo():
     partes = [f"{momento}{quien}. Son las {hora_hablada(f'{ahora:%H:%M}')}, "
               f"{DIAS[ahora.weekday()]} {ahora.day} de {MESES[ahora.month - 1]}."]
     try:
-        partes.append(clima(ciudad()))
+        partes.append(clima(ciudad(), rango=False))
     except Exception:
         pass
     partes.append(config().get("cierre_saludo", "¿Qué vamos a avanzar hoy?"))

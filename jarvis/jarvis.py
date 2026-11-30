@@ -487,8 +487,12 @@ def conversar(cerebro, voz, texto):
     voz.decir(respuesta)
 
 
-def servir_pantalla(cerebro, voz, boton, candado):
+PROPIA = "http://127.0.0.1:8765"      # la pantalla de Rojo: la única que puede darle órdenes
+
+
+def servir_pantalla(cerebro, voz, boton, candado, abrir=True):
     import threading
+    import apps
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     html = (CARPETA / "pantalla.html").read_bytes()
 
@@ -509,9 +513,37 @@ def servir_pantalla(cerebro, voz, boton, candado):
             else:
                 self._enviar(html, "text/html; charset=utf-8")
 
+        def do_OPTIONS(self):
+            # Chrome pregunta antes si tus apps (en internet) pueden hablar con la laptop.
+            self.send_response(204)
+            if self.headers.get("Origin") == apps.ORIGEN_APPS and self.path == "/apps":
+                self.send_header("Access-Control-Allow-Origin", apps.ORIGEN_APPS)
+                self.send_header("Access-Control-Allow-Methods", "POST")
+                self.send_header("Access-Control-Allow-Headers", "Content-Type")
+                self.send_header("Access-Control-Allow-Private-Network", "true")
+            self.end_headers()
+
         def do_POST(self):
-            largo = int(self.headers.get("Content-Length", 0))
-            datos = json.loads(self.rfile.read(largo) or b"{}")
+            largo = min(int(self.headers.get("Content-Length", 0)), 200_000)
+            cuerpo = self.rfile.read(largo)
+            origen = self.headers.get("Origin", "")
+            if self.path == "/apps":
+                # Solo tus apps (jcoronadoccorimanya08-jpg.github.io) pueden mandar su resumen.
+                ok = origen == apps.ORIGEN_APPS and apps.guardar(cuerpo.decode("utf-8", "ignore"))
+                self.send_response(204 if ok else 403)
+                self.send_header("Access-Control-Allow-Origin", apps.ORIGEN_APPS)
+                self.send_header("Access-Control-Allow-Private-Network", "true")
+                self.end_headers()
+                return
+            if origen != PROPIA:
+                # Una página cualquiera de internet no puede darle órdenes a Rojo.
+                self.send_response(403)
+                self.end_headers()
+                return
+            try:
+                datos = json.loads(cuerpo or b"{}")
+            except json.JSONDecodeError:
+                datos = {}
             if self.path == "/hablar":
                 boton.set()
             elif self.path == "/apagar":
@@ -525,9 +557,14 @@ def servir_pantalla(cerebro, voz, boton, candado):
                 threading.Thread(target=tarea, daemon=True).start()
             self._enviar(b"{}", "application/json")
 
-    servidor = ThreadingHTTPServer(("127.0.0.1", 8765), Manejador)   # solo tu laptop la ve
+    try:
+        servidor = ThreadingHTTPServer(("127.0.0.1", 8765), Manejador)   # solo tu laptop la ve
+    except OSError:
+        print("Ya hay otro Rojo abierto (el puerto 8765 está ocupado).")
+        return
     threading.Thread(target=servidor.serve_forever, daemon=True).start()
-    abrir_ventana("http://127.0.0.1:8765")
+    if abrir:
+        abrir_ventana(PROPIA)
 
 
 def abrir_ventana(url):
@@ -679,7 +716,7 @@ def main():
             nube.modelo(), nube.modelo())
     else:
         MODELO_IA_VISIBLE = MODELO_IA
-    print(f"Cerebro: {MODELO_IA_VISIBLE}   |   Reloj de la laptop: {ver_hora()}   |   Versión 18")
+    print(f"Cerebro: {MODELO_IA_VISIBLE}   |   Reloj de la laptop: {ver_hora()}   |   Versión 19")
 
     if modo.texto:
         poderes.AVISAR = lambda aviso: print(f"\n\a⏰ Jarvis: {aviso}\nTú: ", end="")
@@ -695,8 +732,9 @@ def main():
         print("Abriendo la pantalla de Jarvis en tu navegador...")
     voz = Voz()
     cambiar(voz=voz.nombre)
-    if modo.pantalla:
-        servir_pantalla(cerebro, voz, boton, candado)
+    # El servidor corre siempre (para que tus apps le manden su resumen); la ventana, solo en modo pantalla.
+    cambiar(nombre=ASISTENTE)
+    servir_pantalla(cerebro, voz, boton, candado, abrir=modo.pantalla)
 
     def avisar(aviso):                               # recordatorios que vencen
         print(f"\n⏰ {aviso}")

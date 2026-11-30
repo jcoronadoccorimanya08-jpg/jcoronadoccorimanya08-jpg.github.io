@@ -75,6 +75,9 @@ class Gratis:
                 f"{'reinicia' if reiniciar else 'apaga'} la laptop en {int(minutos) or 1} minutos"),
             "cancelar_apagado": lambda: poderes.ejecutar("cancela el apagado"),
             "cerrar": lambda que: poderes.cerrar(que),
+            "mis_apps": lambda app: __import__("apps").pagos(30) if app == "pagos" else (
+                __import__("apps").resumen(app) if app in __import__("apps").NOMBRES
+                else __import__("apps").resumen_todas()),
             "buscar_en_internet": lambda consulta: "\n".join(poderes.buscar_web(consulta)) or "Sin resultados.",
         }
         self.mensajes = []

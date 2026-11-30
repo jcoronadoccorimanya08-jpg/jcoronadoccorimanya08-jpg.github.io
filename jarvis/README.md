@@ -87,3 +87,14 @@ recuerdos viajan a Anthropic. Si no hay internet, Jarvis vuelve solo a Ollama. L
 Opción 11 de `jarvis.bat`. Clave gratis de console.groq.com (sin tarjeta). Modelos abiertos grandes, con
 límite de pedidos por minuto y por día; al pasarse, Jarvis vuelve a Ollama. Con Groq conectado, lo que le
 dices y tus recuerdos viajan a Groq. Si hay clave de Claude, se usa Claude primero.
+
+## Tus apps (versión 19, `apps.py`)
+
+Al abrir Val Q, Bitácora, BilleFlash, Focus Flow o Mi Diario en Chrome de la laptop, cada app manda a Rojo
+(`POST http://127.0.0.1:8765/apps`) **el mismo resumen que su widget de Rachas** (mismas reglas de privacidad).
+Rojo solo acepta mensajes de `https://jcoronadoccorimanya08-jpg.github.io` y los guarda en `apps.json`
+(local, no se sube). Las órdenes (`/preguntar`, `/hablar`, `/apagar`) solo se aceptan desde la propia pantalla
+de Rojo: una página de internet no puede mandarle nada.
+
+Preguntas: «¿cómo van mis apps?», «¿qué me falta en Val Q?», «¿cómo va Bitácora?», «¿cuánto gasté hoy?»,
+«¿qué pagos tengo esta semana?», «¿cuánto estudié hoy?», «¿cómo va mi diario?».

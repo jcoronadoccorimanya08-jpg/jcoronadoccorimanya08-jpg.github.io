@@ -54,6 +54,9 @@ HERRAMIENTAS = [
     {"name": "cerrar", "description": "Cierra una ventana o pestaña: la música, Word, YouTube... "
                                       "Con 'eso' o 'la pestaña' cierra lo último que se abrió.",
      "input_schema": {"type": "object", "properties": {"que": {"type": "string"}}, "required": ["que"]}},
+    {"name": "mis_apps", "description": "Lo de hoy en las apps del usuario: racha, hábitos, gastos, estudio, diario "
+                                        "o sus pagos fijos. app: todas, valq, bitacora, billeflash, focusflow, midiario o pagos.",
+     "input_schema": {"type": "object", "properties": {"app": {"type": "string"}}, "required": ["app"]}},
     {"name": "cancelar_apagado", "description": "Cancela un apagado programado.",
      "input_schema": {"type": "object", "properties": {}}},
 ]
@@ -94,6 +97,9 @@ class Nube:
                 f"{'reinicia' if reiniciar else 'apaga'} la laptop en {int(minutos) or 1} minutos"),
             "cancelar_apagado": lambda: poderes.ejecutar("cancela el apagado"),
             "cerrar": lambda que: poderes.cerrar(que),
+            "mis_apps": lambda app: __import__("apps").pagos(30) if app == "pagos" else (
+                __import__("apps").resumen(app) if app in __import__("apps").NOMBRES
+                else __import__("apps").resumen_todas()),
         }
         self.mensajes = []
 
