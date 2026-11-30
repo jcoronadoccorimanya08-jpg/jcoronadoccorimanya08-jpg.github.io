@@ -1,0 +1,11 @@
+# Después de esto, instala aparte:  pip install --no-deps openwakeword
+ollama>=0.4
+faster-whisper>=1.0
+piper-tts>=1.3
+sounddevice>=0.4
+numpy>=1.24
+onnxruntime>=1.16
+scipy
+scikit-learn
+tqdm
+requests

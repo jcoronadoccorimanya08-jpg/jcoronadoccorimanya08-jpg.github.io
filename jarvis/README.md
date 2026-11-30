@@ -1,0 +1,53 @@
+# Jarvis local
+
+Asistente de voz que corre **entero en tu laptop**: nada de lo que dices sale a internet.
+Internet solo se usa la primera vez, para bajar los modelos.
+
+| Pieza | Herramienta |
+|---|---|
+| Activación («Hey Jarvis») | openWakeWord |
+| Oído (voz → texto) | faster-whisper |
+| Cerebro | Ollama (`qwen2.5:7b`) |
+| Voz (texto → voz) | Piper (`es_MX-claude-high`) |
+| Memoria | `memoria.json`, en tu laptop |
+
+## Instalación (una sola vez)
+
+1. **Python 3.10 o más nuevo:** python.org (en Windows marca «Add to PATH»).
+2. **Ollama:** ollama.com → instalar. Luego, en la terminal:
+   ```
+   ollama pull qwen2.5:7b
+   ```
+3. **Las librerías** (dentro de esta carpeta):
+   ```
+   python -m venv .venv
+   .venv\Scripts\activate          # Windows
+   source .venv/bin/activate       # Mac / Linux
+   pip install -r requirements.txt
+   pip install --no-deps openwakeword
+   ```
+   En Linux, si falla el micrófono: `sudo apt install libportaudio2`.
+
+## Uso, por fases
+
+```
+python jarvis.py --texto    # 1. chat escrito: prueba el cerebro
+python jarvis.py --voz      # 2. Enter, hablas, te responde con voz
+python jarvis.py            # 3. dices «Hey Jarvis» y te escucha
+```
+
+Prueba decirle: «¿Qué hora es?», «Abre Focus Flow», «Recuerda que mi examen es el 15», «Apágate».
+
+## Ajustes (arriba de `jarvis.py`)
+
+- `MODELO_IA`: si va lento, usa `llama3.2:3b`. Si tienes tarjeta gráfica, prueba uno más grande.
+- `MODELO_OIDO`: `base` es más rápido y `medium` más preciso.
+- `SENSIBILIDAD_ACTIVACION`: bájala si no te escucha y súbela si se activa solo.
+
+## Agregar una habilidad nueva
+
+1. Escribe la función de Python (por ejemplo `def poner_musica(cancion): ...`).
+2. Agrégala a `HERRAMIENTAS`.
+3. Descríbela en `DEFINICIONES`.
+
+El modelo decide solo cuándo usarla.
