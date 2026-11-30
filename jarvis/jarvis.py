@@ -253,11 +253,19 @@ def main():
     p.add_argument("--voz", action="store_true", help="hablas tras presionar Enter")
     modo = p.parse_args()
 
+    global MODELO_IA
     try:
         cerebro = Cerebro()
-        cerebro.ollama.show(MODELO_IA)
+        instalados = [m.model for m in cerebro.ollama.list().models]
     except Exception:
-        sys.exit(f"No encuentro Ollama o el modelo. Abre Ollama y corre:  ollama pull {MODELO_IA}")
+        sys.exit("No encuentro Ollama. Ábrelo (la llamita junto a la hora) y vuelve a intentar.")
+    if MODELO_IA not in instalados:
+        preferidos = ["qwen2.5:7b", "qwen2.5:3b", "llama3.2:3b", "qwen2.5:1.5b"]
+        elegido = next((m for m in preferidos if m in instalados), instalados[0] if instalados else None)
+        if not elegido:
+            sys.exit(f"No hay ningún cerebro descargado. Corre:  ollama pull {MODELO_IA}")
+        MODELO_IA = elegido
+    print(f"Cerebro: {MODELO_IA}")
 
     if modo.texto:
         print("Jarvis listo (modo texto). Escribe 'salir' para terminar.")
