@@ -95,8 +95,9 @@
   async function noConecto() {
     const estado = await permiso();
     if (estado === "granted") {
-      mostrar("mal", "Rojo no contesta", "Chrome ya da el permiso, pero Rojo no responde. ¿Está prendido? " +
-        "Ábrelo con el ícono del escritorio y vuelve a tocar el botón.", { boton: true });
+      mostrar("mal", "Rojo no contesta", "Chrome ya da el permiso ✅. Falta Rojo: tiene que estar prendido y en la " +
+        "versión 24 o más nueva (mira arriba a la derecha de su pantalla: «v25»). Si dice otra cosa, toca «Apagar» en " +
+        "Rojo y vuelve a abrirlo con el ícono del escritorio: se actualiza solo. Después, toca otra vez el botón.", { boton: true });
     } else {
       mostrar("mal", "Falta el permiso de Chrome", "Dalo a mano así (y revisa que Rojo esté prendido):", { boton: true, pasos: true });
     }
