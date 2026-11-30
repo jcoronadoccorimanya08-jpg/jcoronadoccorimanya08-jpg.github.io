@@ -14,3 +14,4 @@ recurring-ical-events
 edge-tts
 miniaudio
 anthropic
+pypdf

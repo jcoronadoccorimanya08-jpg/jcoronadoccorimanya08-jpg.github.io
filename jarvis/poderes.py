@@ -722,6 +722,12 @@ def ejecutar(texto: str):
         mensaje = original[m.start("msg"):].strip().rstrip(".").strip()
         return whatsapp(m.group("quien"), mensaje[:1].upper() + mensaje[1:])
 
+    # Tus apuntes: "hazme 5 preguntas de hematología", "explícame la anemia según mis apuntes"
+    import estudio
+    respuesta_estudio = estudio.preguntar(t, texto)
+    if respuesta_estudio:
+        return respuesta_estudio
+
     # Recordatorios: "recuérdame en 20 minutos sacar la ropa"
     if "recuerdame" in t or "avisame" in t:
         minutos = minutos_en(t)

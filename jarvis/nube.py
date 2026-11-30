@@ -72,6 +72,13 @@ HERRAMIENTAS = [
     {"name": "guardar_contacto", "description": "Guarda el número de WhatsApp de un contacto.",
      "input_schema": {"type": "object", "properties": {"nombre": {"type": "string"}, "numero": {"type": "string"}},
                       "required": ["nombre", "numero"]}},
+    {"name": "mis_apuntes", "description": "Busca en los PDFs y apuntes de estudio del usuario y devuelve los "
+                                          "fragmentos que sirven (con archivo y página). Úsalo cuando pregunte por sus "
+                                          "apuntes, sus PDFs o una materia que estudia.",
+     "input_schema": {"type": "object", "properties": {"pregunta": {"type": "string"}}, "required": ["pregunta"]}},
+    {"name": "examen_de_mis_apuntes", "description": "Empieza un examen oral con preguntas sacadas de los apuntes.",
+     "input_schema": {"type": "object", "properties": {"tema": {"type": "string"}, "cantidad": {"type": "integer"}},
+                      "required": ["tema"]}},
     {"name": "cancelar_apagado", "description": "Cancela un apagado programado.",
      "input_schema": {"type": "object", "properties": {}}},
 ]
@@ -112,6 +119,9 @@ class Nube:
                 f"{'reinicia' if reiniciar else 'apaga'} la laptop en {int(minutos) or 1} minutos"),
             "cancelar_apagado": lambda: poderes.ejecutar("cancela el apagado"),
             "cerrar": lambda que: poderes.cerrar(que),
+            "mis_apuntes": lambda pregunta: (lambda e: "\n\n".join(f"[{n}, página {p}] {t}" for n, p, t in e.buscar(pregunta))
+                                             or e.sin_material())(__import__("estudio")),
+            "examen_de_mis_apuntes": lambda tema, cantidad=5: __import__("estudio").empezar_quiz(tema, cantidad),
             "whatsapp": lambda para, mensaje: poderes.whatsapp(para, mensaje),
             "enviar_whatsapp": lambda: poderes.enviar_whatsapp(),
             "guardar_contacto": lambda nombre, numero: poderes.guardar_contacto(nombre, numero),

@@ -87,7 +87,8 @@ y responde en una a tres frases salvo que te pidan más.
 Usa las herramientas cuando sirvan; no inventes la hora, la fecha ni lo que recuerdas.
 Si te preguntan qué puedes hacer, menciona solo lo que tus herramientas permiten. No puedes borrar ni
 cambiar eventos de la agenda (solo crearlos, y el usuario les da Guardar), ni leer mensajes de WhatsApp,
-ni escribir dentro de Word o Excel todavía. Nunca envíes un WhatsApp sin que el usuario lo confirme."""
+ni escribir dentro de Word o Excel todavía, ni leer PDFs escaneados (fotos de páginas). Nunca envíes un
+WhatsApp sin que el usuario lo confirme. Para preguntas sobre sus apuntes, usa la herramienta mis_apuntes."""
 
 
 # ----------------------------------------------------------------- memoria
@@ -220,6 +221,13 @@ class Cerebro:
             self.historial += [{"role": "user", "content": texto},
                                {"role": "assistant", "content": directa}]
             return directa
+        import estudio
+        if estudio.QUIZ["activo"]:                      # examen oral en marcha: lo que dices es tu respuesta
+            try:
+                return estudio.responder_quiz(texto)
+            except Exception as e:
+                estudio.QUIZ["activo"] = False
+                return f"Se me cortó el examen ({str(e)[:60]}). Pídemelo otra vez cuando quieras."
         try:
             hecho = poderes.ejecutar(texto)               # música, agenda, volumen, clima...
         except Exception as e:
@@ -895,6 +903,38 @@ def manejar_contactos():
             return
 
 
+def manejar_estudio():
+    """Las carpetas donde Rojo busca tus apuntes (PDF, .txt, .md)."""
+    import estudio
+    while True:
+        print("\nCarpetas de estudio de Rojo:")
+        for c in estudio.carpetas():
+            print(f"  - {c}{'' if c.exists() else '  (todavía no existe)'}")
+        print("\n  1. Agregar una carpeta (ej.: la de tus PDFs de la U)\n  2. Quitar una carpeta\n"
+              "  3. Leer mis apuntes ahora (y ver qué encontró)\n  4. Abrir la carpeta de estudio\n  Enter. Salir")
+        op = input("\nElige: ").strip()
+        actuales = [str(c) for c in estudio.carpetas()] if poderes.config().get("carpetas_estudio") else []
+        if op == "1":
+            print("Tip: en el Explorador, clic derecho en la carpeta > «Copiar como ruta», y pégala aquí.")
+            ruta = input("Carpeta: ").strip().strip('"')
+            if ruta and Path(ruta).is_dir():
+                poderes.guardar_config(carpetas_estudio=actuales + [ruta])
+                print("Agregada.")
+            else:
+                print("Esa carpeta no existe. Revisa la ruta.")
+        elif op == "2":
+            ruta = input("Pega la carpeta a quitar: ").strip().strip('"')
+            poderes.guardar_config(carpetas_estudio=[c for c in actuales if c != ruta])
+            print("Listo.")
+        elif op == "3":
+            estudio.indice()
+            print(estudio.listar())
+        elif op == "4":
+            print(estudio.abrir_carpeta())
+        else:
+            return
+
+
 def conectar_calendario():
     print("Para que Jarvis lea tu Google Calendar:")
     print("  1. Abre calendar.google.com en la laptop.")
@@ -984,6 +1024,7 @@ def main():
     p.add_argument("--groq", action="store_true", help="conectar Groq, cerebro gratis en la nube")
     p.add_argument("--microfono", action="store_true", help="probar, elegir y calibrar el micrófono")
     p.add_argument("--contactos", action="store_true", help="contactos de WhatsApp")
+    p.add_argument("--estudio", action="store_true", help="carpetas de estudio (tus PDFs)")
     modo = p.parse_args()
 
     if modo.clave:
@@ -1004,6 +1045,8 @@ def main():
         return probar_microfono()
     if modo.contactos:
         return manejar_contactos()
+    if modo.estudio:
+        return manejar_estudio()
 
     global MODELO_IA
     if not modo.texto and rojo_ya_abierto():
@@ -1057,6 +1100,8 @@ def main():
     poderes.AVISAR = avisar
     threading.Thread(target=poderes.vigilar_agenda, daemon=True).start()   # avisos antes de cada evento
     threading.Thread(target=poderes.renovar_accesos, daemon=True).start()  # sin «¿Ejecutar?» al prender
+    import estudio
+    threading.Thread(target=estudio.indice, daemon=True).start()           # lee tus apuntes de fondo
     oido = Oido()
     activacion = None if modo.voz else Activacion(oido)
     import numpy as np

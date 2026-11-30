@@ -118,3 +118,13 @@ Preguntas: «¿cómo van mis apps?», «¿qué me falta en Val Q?», «¿cómo v
 3. Si agregas o quitas un archivo, actualiza `ARCHIVOS` (la prueba lo revisa).
 4. Nunca subas claves ni datos: `.gitignore` bloquea `clave_*.txt`, `config.json`, `memoria.json`, `apps.json`
    y los registros.
+
+## WhatsApp y estudio (versiones 26 y 27)
+
+- **WhatsApp** (`poderes.py`): «mándale a mi mamá que ya salí» deja el mensaje escrito en WhatsApp
+  (de escritorio o Web); solo se envía si dices «envíalo» (Rojo aprieta Enter en la ventana de WhatsApp).
+  Contactos: «guarda el número de mi mamá: 71234567» u opción 13. Se guardan solo en `config.json`.
+- **Estudiar con tus PDFs** (`estudio.py`): lee PDF, .txt y .md de tus carpetas de estudio (opción 14;
+  por defecto `Documentos\Rojo Estudio`). «Explícame … según mis apuntes», «resume el PDF de …»,
+  «hazme 5 preguntas de …» (examen oral: te pregunta, te corrige y te da tu nota). A Groq solo van los
+  pedacitos que tienen que ver con la pregunta. Lo leído queda en `estudio.json` (local).

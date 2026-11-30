@@ -219,6 +219,82 @@ def whatsapp_deja_el_mensaje_listo_y_solo_envia_si_lo_confirmas():
     assert "No tengo ningún mensaje listo" in poderes.ejecutar("envíalo")     # no se envía dos veces
 
 
+def pdf_con_texto(lineas):
+    """Un PDF chiquito y real, con texto (para probar sin archivos de la persona)."""
+    contenido = "BT /F1 12 Tf 72 720 Td 14 TL " + " ".join(f"({l}) Tj T*" for l in lineas) + " ET"
+    objetos = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+               "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+               "/Resources << /Font << /F1 5 0 R >> >> >>",
+               f"<< /Length {len(contenido)} >>\nstream\n{contenido}\nendstream",
+               "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    salida, posiciones = "%PDF-1.4\n", []
+    for i, o in enumerate(objetos, 1):
+        posiciones.append(len(salida.encode("latin-1")))
+        salida += f"{i} 0 obj\n{o}\nendobj\n"
+    xref = len(salida.encode("latin-1"))
+    salida += f"xref\n0 {len(objetos) + 1}\n0000000000 65535 f \n" + "".join(f"{x:010d} 00000 n \n" for x in posiciones)
+    salida += f"trailer\n<< /Size {len(objetos) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF"
+    return salida.encode("latin-1")
+
+
+@prueba
+def estudiar_con_tus_pdfs():
+    import estudio
+    limpiar_config()
+    carpeta = Path(tempfile.mkdtemp())
+    (carpeta / "Hematologia.pdf").write_bytes(pdf_con_texto([
+        "Anemia ferropenica: es la anemia por falta de hierro.", "El dato clave es la ferritina baja.",
+        "Tratamiento: sulfato ferroso oral por tres meses."]))
+    (carpeta / "Neumologia.txt").write_text("La neumonia atipica la causa Mycoplasma pneumoniae y se trata con "
+                                            "azitromicina. La tos es seca.", encoding="utf-8")
+    from pypdf import PdfWriter
+    escrito = PdfWriter()
+    escrito.add_blank_page(612, 792)
+    with open(carpeta / "Escaneado.pdf", "wb") as f:
+        escrito.write(f)
+    poderes.guardar_config(carpetas_estudio=[str(carpeta)])
+    estudio.INDICE.unlink(missing_ok=True)
+    estudio._cache["firma"] = None
+    leidos = []
+    todo = estudio.indice(avisar=leidos.append)
+    assert len(leidos) == 3 and len(todo) == 3, leidos
+    leidos.clear()
+    estudio.indice(avisar=leidos.append)
+    assert leidos == [], "no debe releer lo que no cambió"
+    assert "no puedo leer Escaneado" in estudio.listar(), estudio.listar()
+    trozos = estudio.buscar("ferritina en la anemia")
+    assert trozos and trozos[0][0] == "Hematologia" and trozos[0][1] == 1, trozos
+    assert estudio.buscar("neumonia atipica tratamiento")[0][0] == "Neumologia"
+
+    pedidos = []
+
+    def pensar(sistema, pedido, max_tokens=900):
+        pedidos.append(pedido)
+        if "JSON" in sistema:
+            return 'Aquí van: [{"p": "¿Qué dato confirma la anemia ferropénica?", "r": "La ferritina baja.", "f": "Hematologia p1"},' \
+                   ' {"p": "¿Cuánto dura el tratamiento?", "r": "Tres meses.", "f": "Hematologia p1"}]'
+        if "Compara la respuesta" in sistema:
+            return "Correcto, es la ferritina baja." if "ferritina" in pedido.lower().split("respuesta del alumno")[1] \
+                else "Incorrecto: son tres meses."
+        return "La ferritina baja confirma la anemia ferropénica, según Hematología, página 1."
+    estudio.pensar = pensar
+    r = poderes.ejecutar("Explícame la anemia ferropénica según mis apuntes")
+    assert "Hematología, página 1" in r and "[Hematologia, página 1]" in pedidos[-1], (r, pedidos[-1][:200])
+    r = poderes.ejecutar("Hazme 2 preguntas de anemia")
+    assert r.startswith("Listo: 2 preguntas de anemia") and "Pregunta 1:" in r, r
+    cerebro = jarvis.Cerebro()
+    r = cerebro.responder("la ferritina baja")
+    assert r.startswith("Correcto") and "Pregunta 2:" in r, r
+    r = cerebro.responder("un mes")
+    assert r.startswith("Incorrecto") and "Terminamos: 1 de 2" in r and not estudio.QUIZ["activo"], r
+    poderes.ejecutar("Tómame un examen de neumonía")
+    assert estudio.QUIZ["activo"]
+    assert "Terminamos: 0 de 1" in cerebro.responder("termina el examen") and not estudio.QUIZ["activo"]
+    r = poderes.ejecutar("Resume el PDF de hematología")
+    assert pedidos[-1].startswith("Archivo: Hematologia"), pedidos[-1][:80]
+    shutil.rmtree(carpeta, ignore_errors=True)
+
+
 # ---------------------------------------------------------------- oído y voz
 @prueba
 def filtro_de_ruido():
