@@ -74,6 +74,7 @@ class Gratis:
             "apagar_laptop": lambda minutos, reiniciar=False: poderes.ejecutar(
                 f"{'reinicia' if reiniciar else 'apaga'} la laptop en {int(minutos) or 1} minutos"),
             "cancelar_apagado": lambda: poderes.ejecutar("cancela el apagado"),
+            "cerrar": lambda que: poderes.cerrar(que),
             "buscar_en_internet": lambda consulta: "\n".join(poderes.buscar_web(consulta)) or "Sin resultados.",
         }
         self.mensajes = []

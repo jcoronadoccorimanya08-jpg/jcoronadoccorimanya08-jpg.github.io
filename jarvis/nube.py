@@ -51,6 +51,9 @@ HERRAMIENTAS = [
     {"name": "apagar_laptop", "description": "Programa el apagado o reinicio de la laptop. Úsalo solo si lo pide claramente.",
      "input_schema": {"type": "object", "properties": {
          "minutos": {"type": "number"}, "reiniciar": {"type": "boolean"}}, "required": ["minutos"]}},
+    {"name": "cerrar", "description": "Cierra una ventana o pestaña: la música, Word, YouTube... "
+                                      "Con 'eso' o 'la pestaña' cierra lo último que se abrió.",
+     "input_schema": {"type": "object", "properties": {"que": {"type": "string"}}, "required": ["que"]}},
     {"name": "cancelar_apagado", "description": "Cancela un apagado programado.",
      "input_schema": {"type": "object", "properties": {}}},
 ]
@@ -90,6 +93,7 @@ class Nube:
             "apagar_laptop": lambda minutos, reiniciar=False: poderes.ejecutar(
                 f"{'reinicia' if reiniciar else 'apaga'} la laptop en {int(minutos) or 1} minutos"),
             "cancelar_apagado": lambda: poderes.ejecutar("cancela el apagado"),
+            "cerrar": lambda que: poderes.cerrar(que),
         }
         self.mensajes = []
 

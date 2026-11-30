@@ -100,13 +100,94 @@ def ruta_chrome():
     return None
 
 
-def abrir_url(url):
-    """Abre en Chrome si está instalado; si no, en el navegador de siempre."""
+ULTIMO = {"titulo": None}      # lo último que Rojo abrió, para "ciérralo"
+
+
+def abrir_url(url, ventana_nueva=False, titulo=None):
+    """Abre en Chrome si está instalado; si no, en el navegador de siempre.
+    ventana_nueva: en su propia ventana, para poder cerrarla luego sin tocar tus otras pestañas."""
     chrome = ruta_chrome()
     if chrome:
-        subprocess.Popen([chrome, url])
+        subprocess.Popen([chrome, "--new-window", url] if ventana_nueva else [chrome, url])
     else:
         webbrowser.open(url)
+    if titulo:
+        ULTIMO["titulo"] = titulo
+
+
+# ----------------------------------------------------------- ventanas de Windows
+def ventanas():
+    """[(id, título)] de las ventanas abiertas."""
+    if not EN_WINDOWS:
+        return []
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    lista = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def cada(hwnd, _):
+        if user32.IsWindowVisible(hwnd):
+            largo = user32.GetWindowTextLengthW(hwnd)
+            if largo:
+                buf = ctypes.create_unicode_buffer(largo + 1)
+                user32.GetWindowTextW(hwnd, buf, largo + 1)
+                lista.append((hwnd, buf.value))
+        return True
+    user32.EnumWindows(cada, 0)
+    return lista
+
+
+def es_de_rojo(titulo: str):
+    """La pantalla de Rojo y su ventana negra no se cierran nunca por voz."""
+    asistente = config().get("asistente", "Rojo")
+    return titulo.strip() == asistente or titulo.startswith("Jarvis (no cierres") or "127.0.0.1:8765" in titulo
+
+
+NOMBRES_VENTANA = {"musica": "YouTube Music", "youtube music": "YouTube Music", "youtube": "YouTube",
+                   "word": "Word", "excel": "Excel", "powerpoint": "PowerPoint", "calculadora": "Calculadora",
+                   "bloc de notas": "Bloc de notas", "focus flow": "Focus", "whatsapp": "WhatsApp",
+                   "gmail": "Gmail", "correo": "Gmail", "calendario": "Google Calendar", "spotify": "Spotify",
+                   "explorador": "Explorador", "chrome": "Google Chrome", "edge": "Edge"}
+
+
+def cerrar(que: str):
+    """Cierra las ventanas cuyo título tenga lo pedido ("cierra la música", "cierra Word")."""
+    if not EN_WINDOWS:
+        return "Eso solo funciona en Windows."
+    import ctypes
+    t = limpiar(que)
+    if not t or re.search(r"\b(pestana|ventana|eso|esto|lo)\b", t) and not any(k in t for k in NOMBRES_VENTANA):
+        buscado = ULTIMO["titulo"]
+        if not buscado:                          # no abrió nada: cierra la pestaña que tienes al frente
+            frente = ctypes.windll.user32.GetForegroundWindow()
+            titulo = next((ti for h, ti in ventanas() if h == frente), "")
+            if es_de_rojo(titulo):
+                return "No sé qué pestaña cerrar. Dime cuál, por ejemplo cierra la música."
+            tecla_combinada(0x11, 0x57)          # Ctrl + W
+            return "Listo, cerré la pestaña."
+    else:
+        buscado = next((v for k, v in NOMBRES_VENTANA.items() if k in t), que.strip())
+    cerradas = 0
+    for hwnd, titulo in ventanas():
+        if buscado.lower() in titulo.lower() and not es_de_rojo(titulo):
+            ctypes.windll.user32.PostMessageW(hwnd, 0x0010, 0, 0)     # WM_CLOSE
+            cerradas += 1
+    if ULTIMO["titulo"] == buscado:
+        ULTIMO["titulo"] = None
+    return "Listo, cerrado." if cerradas else f"No encontré {que.strip() or 'eso'} abierto."
+
+
+def tecla_combinada(*codigos):
+    """Aprieta varias teclas juntas (ej. Windows + D) y las suelta."""
+    if not EN_WINDOWS:
+        return False
+    import ctypes
+    for c in codigos:
+        ctypes.windll.user32.keybd_event(c, 0, 0, 0)
+    for c in reversed(codigos):
+        ctypes.windll.user32.keybd_event(c, 0, 2, 0)
+    return True
 
 
 # ----------------------------------------------------------- teclas de Windows
@@ -140,9 +221,10 @@ def poner_musica(que: str):
     except Exception:
         video = None
     if video:
-        abrir_url(f"https://music.youtube.com/watch?v={video}")
+        abrir_url(f"https://music.youtube.com/watch?v={video}", ventana_nueva=True, titulo="YouTube Music")
     else:
-        abrir_url("https://music.youtube.com/search?q=" + urllib.parse.quote(que))
+        abrir_url("https://music.youtube.com/search?q=" + urllib.parse.quote(que), ventana_nueva=True,
+                  titulo="YouTube Music")
     return f"Poniendo {que}."
 
 
@@ -396,7 +478,7 @@ def abrir(que: str):
     que = que.strip()
     for nombre, url in WEBS.items():
         if nombre in que:
-            abrir_url(url)
+            abrir_url(url, ventana_nueva=True, titulo=NOMBRES_VENTANA.get(nombre, nombre))
             return f"Abriendo {nombre}."
     for nombre, programa in PROGRAMAS.items():
         if nombre in que:
@@ -404,6 +486,7 @@ def abrir(que: str):
                 return "Eso solo funciona en Windows."
             try:
                 os.startfile(programa)
+                ULTIMO["titulo"] = NOMBRES_VENTANA.get(nombre, nombre)
                 return f"Abriendo {nombre}."
             except OSError:
                 return f"No encontré {nombre} en tu laptop."
@@ -439,6 +522,35 @@ def ejecutar(texto: str):
         if any(p in t for p in ("baja", "bajale", "mas bajo", "disminuye")):
             tecla("bajar", 10 if "mucho" in t else 5)
             return "Volumen abajo."
+
+    # Cerrar: "cierra la música", "cierra la pestaña", "ciérralo", "cierra Word"
+    m = re.search(r"\b(cierra|cierrala|cierralo|cierrame|cerrar)\b\s*(.*)", t)
+    if m:
+        return cerrar(m.group(2))
+
+    # Escritorio, capturas y carpetas
+    if re.search(r"minimiza todo|muestra(me)? el escritorio|ve al escritorio", t):
+        return "Listo." if tecla_combinada(0x5B, 0x44) else "Eso solo funciona en Windows."      # Windows + D
+    if re.search(r"captura de pantalla|toma (una )?captura|screenshot", t):
+        if tecla_combinada(0x5B, 0x2C):                                                         # Windows + ImprPant
+            return "Captura guardada en Imágenes, carpeta Capturas de pantalla."
+        return "Eso solo funciona en Windows."
+    m = re.search(r"\babre (mis |la carpeta de |la carpeta )?(descargas|documentos|imagenes|escritorio|musica|videos)\b", t)
+    if m and EN_WINDOWS:
+        carpetas = {"descargas": "Downloads", "documentos": "Documents", "imagenes": "Pictures",
+                    "escritorio": "Desktop", "musica": "Music", "videos": "Videos"}
+        os.startfile(str(Path.home() / carpetas[m.group(2)]))
+        return f"Abriendo {m.group(2)}."
+
+    # Buscar en Google o YouTube (abre el navegador)
+    m = re.search(r"\bbusca(me)?\s+(.+?)\s+en\s+(google|youtube)$|\bbusca(me)?\s+en\s+(google|youtube)\s+(.+)", t)
+    if m:
+        que_buscar = m.group(2) or m.group(6)
+        sitio = m.group(3) or m.group(5)
+        url = ("https://www.youtube.com/results?search_query=" if sitio == "youtube"
+               else "https://www.google.com/search?q=") + urllib.parse.quote(que_buscar)
+        abrir_url(url, ventana_nueva=True, titulo="YouTube" if sitio == "youtube" else "Google")
+        return f"Buscando {que_buscar} en {sitio}."
 
     # Controles de la música
     if re.search(r"\b(siguiente|pasa)\b.*\b(cancion|tema)\b|\bsiguiente cancion\b|^siguiente$", t):
@@ -591,7 +703,7 @@ def saludo():
         partes.append(clima(ciudad()))
     except Exception:
         pass
-    partes.append("¿En qué te ayudo?")
+    partes.append(config().get("cierre_saludo", "¿Qué vamos a avanzar hoy?"))
     return " ".join(partes)
 
 
