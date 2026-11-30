@@ -120,7 +120,10 @@ class Cerebro:
 
     def sistema(self):
         recuerdos = "\n".join(f"- ({m['fecha']}) {m['dato']}" for m in leer_memoria()) or "(nada todavía)"
-        return {"role": "system", "content": f"{PERSONALIDAD}\n\nLo que recuerdas del usuario:\n{recuerdos}"}
+        return {"role": "system", "content": (
+            f"{PERSONALIDAD}\n\nAhora mismo es {ver_hora()} (hora de la laptop del usuario). "
+            f"Si te preguntan la hora o la fecha, usa exactamente este dato.\n\n"
+            f"Lo que recuerdas del usuario:\n{recuerdos}")}
 
     def responder(self, texto: str) -> str:
         self.historial.append({"role": "user", "content": texto})
