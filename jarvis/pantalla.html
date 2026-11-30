@@ -92,6 +92,8 @@
   .app.si { color: var(--texto); border-color: color-mix(in srgb, #3dffa8 45%, transparent); }
   .app.si::before { content: "● "; color: #3dffa8; }
   .app.no::before { content: "○ "; }
+  .conectar { display: inline-block; margin-top: 10px; padding: 8px 14px; border-radius: 999px; font-size: 13px;
+              color: var(--color); border: 1px solid var(--color); text-decoration: none; }
   #ayuda-apps { width: 100%; max-width: 760px; font-size: 12px; color: var(--suave); margin-top: 8px; line-height: 1.5; display: none; }
 </style>
 </head>
@@ -138,9 +140,9 @@
 
   <div class="titulo">Tus apps en esta laptop</div>
   <div class="apps" id="apps"></div>
-  <div id="ayuda-apps">Ninguna app le habló todavía a Rojo. Abre una de tus apps en Chrome, toca el ícono a la izquierda
-    de la dirección → Configuración del sitio → permite «Acceso a la red local» o «Apps en este dispositivo», y recarga.
-    Es un solo permiso para las cinco.</div>
+  <div id="ayuda-apps">Ninguna app le habló todavía a Rojo. Toca <b>Conectar mis apps</b>: se abre una página con un
+    botón; tócalo y, cuando Chrome pregunte, dale <b>Permitir</b>. Es un solo permiso para las cinco.</div>
+  <a class="conectar" href="https://jcoronadoccorimanya08-jpg.github.io/rojo.html" target="_blank" rel="noopener">Conectar mis apps</a>
 
   <footer>
     <button id="apagar">Apagar</button><br><br>

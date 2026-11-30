@@ -333,6 +333,34 @@ def servidor_solo_obedece_a_su_pantalla_y_a_tus_apps():
     assert jarvis.rojo_ya_abierto()
 
 
+@prueba
+def conectar_mis_apps():
+    limpiar_config()
+    hoy = datetime.date.today().isoformat()
+    dato = json.dumps({"v": 1, "app": "valq", "today": hoy, "streak": 5})
+    assert apps.guardar(dato) == "nuevo" and apps.guardar(dato) == "igual"     # el aviso de cada minuto
+    abiertas = []
+    poderes.abrir_url = lambda u, ventana_nueva=False, titulo=None: abiertas.append(u)
+    r = poderes.ejecutar("Rojo, conecta mis apps")
+    assert abiertas == [apps.PAGINA_CONECTAR] and "Permitir" in r, (abiertas, r)
+    limpiar_config()
+    abiertas.clear()
+    r = poderes.ejecutar("¿Cómo van mis apps?")
+    assert r.startswith("Todavía no recibí nada") and abiertas == [apps.PAGINA_CONECTAR], (r, abiertas)
+
+    def post(ruta, origen):
+        req = urllib.request.Request("http://127.0.0.1:8765" + ruta, data=b"hola", method="POST",
+                                     headers={"Origin": origen, "Content-Type": "text/plain"})
+        try:
+            respuesta = urllib.request.urlopen(req, timeout=5)
+            return respuesta.status, respuesta.headers.get("Access-Control-Allow-Origin")
+        except urllib.error.HTTPError as e:
+            return e.code, None
+    assert post("/hola", apps.ORIGEN_APPS) == (204, apps.ORIGEN_APPS)   # la página puede leer la respuesta
+    assert post("/hola", "https://malo.com")[0] == 403
+    assert jarvis.ESTADO.get("permiso_apps") is True
+
+
 # ---------------------------------------------------------------- actualizador
 @prueba
 def actualizador_todo_o_nada_y_sin_tocar_lo_tuyo():

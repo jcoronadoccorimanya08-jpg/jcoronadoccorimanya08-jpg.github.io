@@ -639,8 +639,14 @@ def ejecutar(texto: str):
 
     # Tus apps: "¿cómo va mi racha?", "¿cuánto gasté hoy?", "¿cuánto estudié?", "¿qué pagos tengo?"
     import apps
+    if re.search(r"\bconecta(r|me)?\b.*\b(apps|aplicaciones)\b", t):
+        abrir_url(apps.PAGINA_CONECTAR)
+        return ("Te abrí la página para conectar tus apps. Toca Conectar con Rojo y, cuando Chrome "
+                "pregunte, dale Permitir.")
     respuesta_apps = apps.preguntar(t)
     if respuesta_apps:
+        if respuesta_apps.startswith("Todavía no recibí nada"):
+            abrir_url(apps.PAGINA_CONECTAR)
         return respuesta_apps
 
     # Focus Flow

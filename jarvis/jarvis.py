@@ -662,7 +662,7 @@ def servir_pantalla(cerebro, voz, boton, candado, abrir=True):
         def do_OPTIONS(self):
             # Chrome pregunta antes si tus apps (en internet) pueden hablar con la laptop.
             self.send_response(204)
-            if self.headers.get("Origin") == apps.ORIGEN_APPS and self.path == "/apps":
+            if self.headers.get("Origin") == apps.ORIGEN_APPS and self.path in ("/apps", "/hola"):
                 self.send_header("Access-Control-Allow-Origin", apps.ORIGEN_APPS)
                 self.send_header("Access-Control-Allow-Methods", "POST")
                 self.send_header("Access-Control-Allow-Headers", "Content-Type")
@@ -673,16 +673,27 @@ def servir_pantalla(cerebro, voz, boton, candado, abrir=True):
             largo = min(int(self.headers.get("Content-Length", 0)), 200_000)
             cuerpo = self.rfile.read(largo)
             origen = self.headers.get("Origin", "")
+            if self.path == "/hola":
+                # La página «Conectar con Rojo»: confirma que Chrome ya deja a tus apps hablar con Rojo.
+                ok = origen == apps.ORIGEN_APPS
+                if ok and not ESTADO.get("permiso_apps"):
+                    print(f"   (✅ Chrome ya deja que tus apps le hablen a {ASISTENTE})")
+                    cambiar(permiso_apps=True)
+                self.send_response(204 if ok else 403)
+                self.send_header("Access-Control-Allow-Origin", apps.ORIGEN_APPS)
+                self.send_header("Access-Control-Allow-Private-Network", "true")
+                self.end_headers()
+                return
             if self.path == "/apps":
                 # Solo tus apps (jcoronadoccorimanya08-jpg.github.io) pueden mandar su resumen.
                 ok = origen == apps.ORIGEN_APPS and apps.guardar(cuerpo.decode("utf-8", "ignore"))
-                if ok:
+                if ok == "nuevo":
                     try:
                         nombre_app = apps.NOMBRES.get(json.loads(cuerpo).get("app"), "una app")
                     except Exception:
                         nombre_app = "una app"
                     print(f"   (📱 {nombre_app} le mandó su resumen a {ASISTENTE})")
-                else:
+                elif not ok:
                     print(f"   (rechacé datos de {origen or 'un origen desconocido'})")
                 self.send_response(204 if ok else 403)
                 self.send_header("Access-Control-Allow-Origin", apps.ORIGEN_APPS)

@@ -25,8 +25,12 @@ def _leer():
         return {}
 
 
-def guardar(texto: str) -> bool:
-    """Guarda un mensaje de una app. Devuelve False si no es de una app conocida."""
+PAGINA_CONECTAR = ORIGEN_APPS + "/rojo.html"   # un botón: Chrome le da permiso a tus 5 apps de hablar con Rojo
+
+
+def guardar(texto: str):
+    """Guarda un mensaje de una app. Devuelve "nuevo" (cambió algo), "igual" (el aviso de cada minuto)
+    o False si no es de una app conocida."""
     try:
         dato = json.loads(texto)
     except json.JSONDecodeError:
@@ -36,9 +40,10 @@ def guardar(texto: str) -> bool:
         return False
     clave = f"{app}:{dato.get('kind', 'widget')}"
     todo = _leer()
+    antes = (todo.get(clave) or {}).get("dato")
     todo[clave] = {"recibido": datetime.datetime.now().isoformat(timespec="minutes"), "dato": dato}
     ARCHIVO.write_text(json.dumps(todo, ensure_ascii=False), encoding="utf-8")
-    return True
+    return "igual" if antes == dato else "nuevo"
 
 
 def _hoy(app: str):
@@ -137,18 +142,17 @@ RESUMENES = {"valq": resumen_valq, "bitacora": resumen_bitacora, "billeflash": r
 def resumen(app: str):
     frame, recibido = _hoy(app)
     if not frame:
-        return (f"Todavía no recibí nada de {NOMBRES[app]}. Ábrela en Chrome de la laptop. Si igual no llega, "
-                "toca el ícono a la izquierda de la dirección, entra a Configuración del sitio y permite "
-                "el acceso a apps y servicios de este dispositivo.")
+        return (f"Todavía no recibí nada de {NOMBRES[app]}. Te abro la página para conectar tus apps: "
+                "toca el botón Conectar con Rojo y, cuando Chrome pregunte, dale Permitir. "
+                "Después abre la app en Chrome de la laptop.")
     return RESUMENES[app](frame) + _hace(recibido)
 
 
 def resumen_todas():
     partes = [resumen(a) for a in NOMBRES if _hoy(a)[0]]
     if not partes:
-        return ("Todavía no recibí nada de tus apps. Chrome tiene que darles permiso: abre una app, toca el ícono "
-                "a la izquierda de la dirección, entra a Configuración del sitio y permite el acceso a apps y "
-                "servicios de este dispositivo. Es un solo permiso para las cinco.")
+        return ("Todavía no recibí nada de tus apps. Te abro la página para conectarlas: toca el botón "
+                "Conectar con Rojo y, cuando Chrome pregunte, dale Permitir. Es un solo permiso para las cinco.")
     return " ".join(partes)
 
 
