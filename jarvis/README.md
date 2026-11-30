@@ -11,7 +11,13 @@ Internet solo se usa la primera vez, para bajar los modelos.
 | Voz (texto → voz) | Piper (`es_MX-claude-high`) |
 | Memoria | `memoria.json`, en tu laptop |
 
-## Instalación (una sola vez)
+## Windows: lo más fácil
+
+1. Instala **Python** (python.org, marca «Add python.exe to PATH») y **Ollama** (ollama.com).
+2. Doble clic en **`instalar.bat`** (una sola vez; baja unos 5 GB).
+3. Doble clic en **`jarvis.bat`** cada vez que quieras usarlo.
+
+## Instalación manual (una sola vez)
 
 1. **Python 3.10 o más nuevo:** python.org (en Windows marca «Add to PATH»).
 2. **Ollama:** ollama.com → instalar. Luego, en la terminal:
