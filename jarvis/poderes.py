@@ -147,7 +147,8 @@ def poner_musica(que: str):
 
 
 # ----------------------------------------------------------------- calendario
-def eventos_del_dia(dia: datetime.date):
+def eventos_entre(desde: datetime.date, dias=1):
+    """[(fecha, 'HH:MM' o 'todo el día', nombre, inicio_datetime_o_None)] de tu Google Calendar."""
     url = config().get("calendario")
     if not url:
         return None
@@ -155,37 +156,106 @@ def eventos_del_dia(dia: datetime.date):
     import recurring_ical_events
     cal = icalendar.Calendar.from_ical(leer_url(url, timeout=15))
     zona = datetime.datetime.now().astimezone().tzinfo
-    inicio = datetime.datetime.combine(dia, datetime.time.min, zona)
-    fin = inicio + datetime.timedelta(days=1)
+    inicio = datetime.datetime.combine(desde, datetime.time.min, zona)
+    fin = inicio + datetime.timedelta(days=dias)
     eventos = []
     for ev in recurring_ical_events.of(cal).between(inicio, fin):
         cuando = ev.get("DTSTART").dt
         nombre = str(ev.get("SUMMARY", "Sin título"))
         if isinstance(cuando, datetime.datetime):
             cuando = cuando.astimezone(zona)
-            eventos.append((cuando.strftime("%H:%M"), nombre))
+            eventos.append((cuando.date(), cuando.strftime("%H:%M"), nombre, cuando))
         else:
-            eventos.append(("todo el día", nombre))
-    return sorted(eventos)
+            eventos.append((cuando, "todo el día", nombre, None))
+    return sorted(eventos, key=lambda e: (e[0], "00:00" if e[1] == "todo el día" else e[1]))
+
+
+def eventos_del_dia(dia: datetime.date):
+    eventos = eventos_entre(dia, 1)
+    return None if eventos is None else [(h, n) for _, h, n, _ in eventos]
+
+
+DIAS_SIN_TILDE = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"]
+
+
+def que_dia(t: str):
+    """De la frase saca (fecha, cuántos días, cómo decirlo)."""
+    hoy = datetime.date.today()
+    if "semana" in t:
+        return hoy, 7, "esta semana"
+    if "pasado manana" in t:
+        return hoy + datetime.timedelta(days=2), 1, "pasado mañana"
+    if "manana" in t:
+        return hoy + datetime.timedelta(days=1), 1, "mañana"
+    for i, d in enumerate(DIAS_SIN_TILDE):
+        if re.search(rf"\b{d}\b", t):
+            adelante = (i - hoy.weekday()) % 7
+            fecha = hoy + datetime.timedelta(days=adelante)
+            return fecha, 1, "hoy" if adelante == 0 else f"el {DIAS[i]} {fecha.day}"
+    return hoy, 1, "hoy"
 
 
 def leer_agenda(t: str):
-    dia = datetime.date.today()
-    cual = "hoy"
-    if "pasado manana" in t:
-        dia, cual = dia + datetime.timedelta(days=2), "pasado mañana"
-    elif "manana" in t:
-        dia, cual = dia + datetime.timedelta(days=1), "mañana"
+    desde, dias, cual = que_dia(t)
     try:
-        eventos = eventos_del_dia(dia)
+        eventos = eventos_entre(desde, dias)
     except Exception:
         return "No pude leer tu calendario. Revisa tu internet."
     if eventos is None:
         return "Todavía no conectas tu Google Calendar. Ábrelo desde jarvis punto bat, opción 7."
     if not eventos:
-        return f"No tienes nada en tu calendario para {cual}. Día libre."
-    partes = [f"a las {hora_hablada(h)}, {n}" if h != "todo el día" else f"todo el día, {n}" for h, n in eventos]
+        return f"No tienes nada en tu calendario para {cual}. Día libre." if dias == 1 else \
+               "No tienes nada en tu calendario esta semana."
+    partes = []
+    for fecha, h, n, _ in eventos:
+        dia = f"el {DIAS[fecha.weekday()]} {fecha.day}, " if dias > 1 else ""
+        partes.append(f"{dia}a las {hora_hablada(h)}, {n}" if h != "todo el día" else f"{dia}todo el día, {n}")
     return f"Para {cual} tienes {len(eventos)}: " + "; ".join(partes) + "."
+
+
+def crear_evento(titulo: str, fecha: str, hora: str = "", duracion_min: int = 60):
+    """Abre Google Calendar con el evento ya escrito; tú solo le das Guardar."""
+    dia = datetime.date.fromisoformat(fecha)
+    if hora:
+        inicio = datetime.datetime.combine(dia, datetime.time.fromisoformat(hora))
+        fin = inicio + datetime.timedelta(minutes=int(duracion_min or 60))
+        fechas = f"{inicio:%Y%m%dT%H%M%S}/{fin:%Y%m%dT%H%M%S}"
+        cuando = f"el {DIAS[dia.weekday()]} {dia.day} a las {hora_hablada(hora)}"
+    else:
+        fechas = f"{dia:%Y%m%d}/{dia + datetime.timedelta(days=1):%Y%m%d}"
+        cuando = f"el {DIAS[dia.weekday()]} {dia.day}"
+    abrir_url("https://calendar.google.com/calendar/render?action=TEMPLATE&text="
+              + urllib.parse.quote(titulo) + "&dates=" + fechas)
+    return f"Te abrí Google Calendar con «{titulo}» {cuando}. Revisa y dale Guardar."
+
+
+def vigilar_agenda():
+    """Cada 5 minutos revisa tu calendario y te avisa con voz antes de cada evento."""
+    import time as reloj
+    avisados = set()
+    while True:
+        try:
+            antes = config().get("aviso_minutos", [30, 10])
+            ahora = datetime.datetime.now().astimezone()
+            for fecha, h, titulo, inicio in eventos_entre(ahora.date(), 1) or []:
+                if inicio is None:
+                    continue
+                faltan = (inicio - ahora).total_seconds() / 60
+                for m in antes:
+                    clave = (titulo, inicio.isoformat(), m)
+                    if m - 5 < faltan <= m and clave not in avisados:
+                        avisados.add(clave)
+                        quien = f"{nombre_usuario_corto()}, " if nombre() else ""
+                        AVISAR(f"{quien}en {round(faltan)} minutos tienes {titulo}, "
+                               f"a las {hora_hablada(h)}.")
+        except Exception as e:
+            print(f"   (No pude revisar la agenda: {e})")
+        reloj.sleep(300)
+
+
+def nombre_usuario_corto():
+    n = nombre()
+    return n[:1].upper() + n[1:] if n else ""
 
 
 # ----------------------------------------------------------------- clima
@@ -404,8 +474,10 @@ def ejecutar(texto: str):
         return "Abriendo Focus Flow. A darle con todo."
 
     # Calendario
-    if re.search(r"\b(agenda|calendario|eventos|pendientes)\b|que tengo (hoy|manana|pasado)|"
-                 r"tengo algo (hoy|manana)|mis clases", t) and "abre" not in t:
+    if re.search(r"\b(agenda|calendario|eventos|pendientes)\b|que tengo (hoy|manana|pasado|esta semana|la semana|"
+                 r"el (lunes|martes|miercoles|jueves|viernes|sabado|domingo))|"
+                 r"tengo algo (hoy|manana)|mis clases", t) and "abre" not in t \
+            and not re.search(r"\b(agrega|anota|crea|pon|agendame|programa)\b", t):
         return leer_agenda(t)
 
     # Clima

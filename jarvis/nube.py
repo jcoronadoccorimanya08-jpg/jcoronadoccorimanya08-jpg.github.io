@@ -28,9 +28,17 @@ HERRAMIENTAS = [
     {"name": "abrir", "description": "Abre un programa (Word, Excel, calculadora, Chrome...) o una app del usuario "
                                      "(Rachas, Val Q, Bitácora, BilleFlash, Diario, Focus Flow, Gmail, YouTube).",
      "input_schema": {"type": "object", "properties": {"que": {"type": "string"}}, "required": ["que"]}},
-    {"name": "agenda", "description": "Lee los eventos del Google Calendar del usuario.",
+    {"name": "agenda", "description": "Lee los eventos del Google Calendar del usuario de un día o de la semana.",
      "input_schema": {"type": "object", "properties": {
-         "dia": {"type": "string", "enum": ["hoy", "mañana", "pasado mañana"]}}, "required": ["dia"]}},
+         "dia": {"type": "string", "description": "hoy, mañana, pasado mañana, esta semana, o un día: el lunes, "
+                                                  "el miércoles..."}}, "required": ["dia"]}},
+    {"name": "crear_evento", "description": "Agrega un evento al Google Calendar del usuario (se abre ya escrito "
+                                            "y el usuario le da Guardar). Calcula tú la fecha exacta.",
+     "input_schema": {"type": "object", "properties": {
+         "titulo": {"type": "string"},
+         "fecha": {"type": "string", "description": "AAAA-MM-DD"},
+         "hora": {"type": "string", "description": "HH:MM en 24 horas; vacío si es todo el día"},
+         "duracion_min": {"type": "integer"}}, "required": ["titulo", "fecha"]}},
     {"name": "clima", "description": "Clima actual y de hoy en una ciudad.",
      "input_schema": {"type": "object", "properties": {"ciudad": {"type": "string"}}, "required": ["ciudad"]}},
     {"name": "recordatorio", "description": "Avisa al usuario con voz dentro de unos minutos.",
@@ -73,6 +81,8 @@ class Nube:
                                       else "Solo funciona en Windows.",
             "abrir": lambda que: poderes.abrir(poderes.limpiar(que)) or f"No encontré {que} en la laptop.",
             "agenda": lambda dia: poderes.leer_agenda(poderes.limpiar(dia)),
+            "crear_evento": lambda titulo, fecha, hora="", duracion_min=60: poderes.crear_evento(
+                titulo, fecha, hora, duracion_min),
             "clima": lambda ciudad: poderes.clima(ciudad),
             "recordatorio": lambda minutos, que: poderes.recordar_en(float(minutos), que),
             "recordar": lambda dato: recordar(dato),

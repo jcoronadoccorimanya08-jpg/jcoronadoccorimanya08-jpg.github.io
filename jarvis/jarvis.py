@@ -639,7 +639,7 @@ def main():
             nube.modelo(), nube.modelo())
     else:
         MODELO_IA_VISIBLE = MODELO_IA
-    print(f"Cerebro: {MODELO_IA_VISIBLE}   |   Reloj de la laptop: {ver_hora()}   |   Versión 15")
+    print(f"Cerebro: {MODELO_IA_VISIBLE}   |   Reloj de la laptop: {ver_hora()}   |   Versión 16")
 
     if modo.texto:
         poderes.AVISAR = lambda aviso: print(f"\n\a⏰ Jarvis: {aviso}\nTú: ", end="")
@@ -666,6 +666,7 @@ def main():
             voz.decir(aviso)
             cambiar(estado="esperando")
     poderes.AVISAR = avisar
+    threading.Thread(target=poderes.vigilar_agenda, daemon=True).start()   # avisos antes de cada evento
     oido = Oido()
     activacion = None if modo.voz else Activacion()
     import numpy as np

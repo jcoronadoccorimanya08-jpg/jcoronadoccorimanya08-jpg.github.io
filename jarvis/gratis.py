@@ -65,6 +65,8 @@ class Gratis:
                                       else "Solo funciona en Windows.",
             "abrir": lambda que: poderes.abrir(poderes.limpiar(que)) or f"No encontré {que} en la laptop.",
             "agenda": lambda dia: poderes.leer_agenda(poderes.limpiar(dia)),
+            "crear_evento": lambda titulo, fecha, hora="", duracion_min=60: poderes.crear_evento(
+                titulo, fecha, hora, duracion_min),
             "clima": lambda ciudad: poderes.clima(ciudad),
             "recordatorio": lambda minutos, que: poderes.recordar_en(float(minutos), que),
             "recordar": lambda dato: recordar(dato),
