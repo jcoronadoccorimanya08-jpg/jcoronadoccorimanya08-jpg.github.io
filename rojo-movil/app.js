@@ -8,8 +8,8 @@
  * ningún dato personal. Otras conexiones: Open-Meteo y la estación del aeropuerto (clima) y el dictado de Chrome.
  */
 
-const VERSION = "1.2";
-const PUENTE_ESPERADO = 2;          // la versión de puente.gs que esta app necesita
+const VERSION = "1.3";
+const PUENTE_ESPERADO = 3;          // la versión de puente.gs que esta app necesita
 const SOLO_LEEN = new Set(["hola", "agenda", "buscar_evento", "correos", "groq"]);
 const PREFIJO = "rojo-movil.";
 const RAIZ = new URL("../", location.href);
@@ -33,9 +33,14 @@ const NUMEROS = { un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, s
 const QUE_PUEDO = "En el celular puedo leerte tu agenda y agendar, mover o borrar eventos (siempre te pregunto " +
   "antes), ponerte recordatorios que te suenan en el celular, leerte tus correos de Gmail, decirte el clima y la " +
   "hora, dejarte mensajes de WhatsApp listos, ponerte música, abrir tus apps, buscar en internet, armar tablas en " +
-  "Google Sheets y conversar. Tus apuntes en PDF, Word, Excel y el control de la laptop los maneja Rojo en la laptop.";
+  "Google Sheets y conversar. Y si Rojo está prendido en tu laptop, le paso tus órdenes: «en la laptop, pon música», " +
+  "«en la laptop, abre Word» o «¿está prendida mi laptop?».";
 
-const NOVEDADES = "En la versión 1.2 corregí detalles: un «¿qué?» ya no cuenta como «sí» al borrar un evento y " +
+const VOCES_ELEVEN = [["iP95p4xoKVk53GtNz6dV", "Chris"], ["bIHbv24MWmeRgasZH58o", "Will"],
+  ["TX3LPaxmHKxFdv7VOQHJ", "Liam"], ["JBFqnCBsd6RMkjVDRZzb", "George"]];
+const NOVEDADES_13 = "En la versión 1.3 hablo con tu voz de ElevenLabs, la misma de la laptop (se elige en Ajustes), y " +
+  "puedo darle órdenes a tu laptop: dime «en la laptop, pon música» o «¿está prendida mi laptop?». ";
+const NOVEDADES = NOVEDADES_13 + "En la versión 1.2 corregí detalles: un «¿qué?» ya no cuenta como «sí» al borrar un evento y " +
   "«buenas noches» pasada la medianoche te dice lo del día que empieza. En la 1.1: velocidad de mi voz en Ajustes, " +
   "correos importantes, lo de mañana en la noche y vuelvo a intentar si Google falla un momento.";
 
@@ -132,6 +137,9 @@ async function puente(accion, campos = {}) {
     }
   }
   if (!datos.ok) {
+    if (String(datos.error || "").startsWith("No conozco")) {
+      throw new Error("Tu puente de Google es de una versión anterior: en la laptop abre jarvis.bat, opción 15, para actualizarlo.");
+    }
     if (datos.error === "Clave incorrecta.") {
       throw new Error("La clave de tu puente cambió: en la laptop di «Rojo, conecta mi celular» y vuelve a escanear el código.");
     }
@@ -237,19 +245,52 @@ let callado = false;
 function voces() {
   return ("speechSynthesis" in window ? speechSynthesis.getVoices() : []).filter((v) => /^es([-_]|$)/i.test(v.lang));
 }
+/** La voz guardada: «eleven:ID» (la de ElevenLabs, por el puente) o el nombre de una voz del celular. */
+function vozGuardada() {
+  const guardada = almacen.leer("voz", "");
+  if (guardada) return guardada;
+  const info = almacen.leer("puente-info", {});
+  return info.voz ? `eleven:${info.voz_eleven || VOCES_ELEVEN[0][0]}` : "";
+}
 function vozElegida() {
   const lista = voces();
   const guardada = almacen.leer("voz", "");
   return lista.find((v) => v.name === guardada) || lista.find((v) => /es[-_](US|MX|419)/i.test(v.lang))
     || lista.find((v) => /es[-_]ES/i.test(v.lang)) || lista[0] || null;
 }
+let audioActual = null;
+let avisoVoz = false;
 function callar() {
   callado = true;
   if ("speechSynthesis" in window) speechSynthesis.cancel();
+  if (audioActual) audioActual.pause();
+}
+async function hablarEleven(texto, id) {
+  const r = await puente("voz", { texto: texto.slice(0, 1200), voz: id });
+  await new Promise((listo, fallo) => {
+    const audio = new Audio(`data:audio/mpeg;base64,${r.audio}`);
+    audioActual = audio;
+    audio.playbackRate = Number(almacen.leer("velocidad", 1.05)) || 1.05;
+    audio.onended = audio.onpause = () => { audioActual = null; listo(); };
+    audio.onerror = () => fallo(new Error("el celular no pudo reproducir el audio"));
+    audio.play().catch(fallo);
+  });
 }
 async function hablar(texto) {
-  if (!("speechSynthesis" in window) || !almacen.leer("voz-alta", true) || !texto) return;
+  if (!almacen.leer("voz-alta", true) || !texto) return;
   callado = false;
+  const guardada = vozGuardada();
+  if (guardada.startsWith("eleven:") && conexion()) {
+    try {
+      await hablarEleven(texto, guardada.slice(7));
+      return;
+    } catch (e) {
+      if (!avisoVoz) aviso(`No pude usar la voz de ElevenLabs (${e.message}). Por ahora uso la del celular.`, 9000);
+      avisoVoz = true;
+      if (callado) return;
+    }
+  }
+  if (!("speechSynthesis" in window)) return;
   speechSynthesis.cancel();
   const voz = vozElegida();
   const frases = texto.replace(/\s+/g, " ").split(/(?<=[.!?…:;])\s+/).filter((f) => f.trim());
@@ -335,6 +376,13 @@ async function responder(texto) {
 // ------------------------------------------------------------------ atajos (rápidos, sin la IA)
 async function atajo(t, texto) {
   const ahora = new Date();
+  // Lo que es para la laptop va primero: «en la laptop, pon música» no es música en el celular
+  if (/\b(esta|sigue) (prendida|encendida|apagada) (mi|la) (laptop|computadora|compu)\b|\b(mi|la) (laptop|computadora|compu) (esta|sigue) (prendida|encendida|apagada)\b/.test(t)) {
+    return laptopPrendida();
+  }
+  const orden = ordenParaLaptop(texto);
+  if (orden) return enLaLaptop(orden);
+
   if (/\b(que hora es|que horas son|dime la hora|me dices la hora|tienes hora)\b/.test(t)) return horaActual(ahora);
   if (/\b(que dia es|que fecha es|a cuanto estamos|fecha de hoy)\b/.test(t)) {
     return `Hoy es ${DIAS[ahora.getDay()]} ${ahora.getDate()} de ${MESES[ahora.getMonth()]} de ${ahora.getFullYear()}.`;
@@ -388,6 +436,58 @@ async function atajo(t, texto) {
   const consulta = pideBusqueda(t);
   if (consulta && conexion()) return buscarEnInternet(consulta);
   return null;
+}
+
+// ------------------------------------------------------------------ órdenes a la laptop (por el puente)
+const LAPTOP = "(laptop|computadora|compu|pc)";
+const VERBOS_ORDEN = { abra: "abre", ponga: "pon", cierre: "cierra", apague: "apaga", busque: "busca", suba: "sube",
+  baje: "baja", pause: "pausa", reproduzca: "reproduce", muestre: "muestra", escriba: "escribe", anote: "anota",
+  haga: "haz", lea: "lee", bloquee: "bloquea", reinicie: "reinicia", cancele: "cancela", silencie: "silencia" };
+/** «En la laptop, pon música» / «dile a la laptop que abra Word» / «abre Word en la laptop» -> la orden. */
+function ordenParaLaptop(texto) {
+  const original = texto.normalize("NFC");
+  const al = alinear(original);
+  let m = new RegExp(`^\\s*(rojo\\s+)?(en|a)\\s+(la|mi)\\s+${LAPTOP}\\b[\\s,:]*`).exec(al)
+    || new RegExp(`^\\s*(rojo\\s+)?(dile|pidele|mandale|ordenale)\\s+a\\s+(la|mi)\\s+${LAPTOP}\\s+(que\\s+)?`).exec(al);
+  let orden = m ? original.slice(m[0].length) : null;
+  if (!orden) {
+    m = new RegExp(`\\s+(en|desde)\\s+(la|mi)\\s+${LAPTOP}\\s*$`).exec(al.replace(/[\s.!?]+$/, (x) => " ".repeat(x.length)));
+    if (m) orden = original.slice(0, m.index);
+  }
+  orden = (orden || "").replace(/^[\s,:¿¡]+|[\s.!?]+$/g, "");
+  // «dile que abra Word» -> «abre Word»
+  orden = orden.replace(/^(\S+)/, (v) => VERBOS_ORDEN[limpiar(v)] || v);
+  return orden.length > 1 ? mayuscula(orden) : null;
+}
+const viva = (laptop) => Boolean(laptop && Date.now() - laptop.vista < 75000);
+function hace(ms) {
+  const min = Math.round((Date.now() - ms) / 60000);
+  if (min < 2) return "hace un momento";
+  if (min < 60) return `hace ${min} minutos`;
+  const horas = Math.round(min / 60);
+  return horas < 24 ? `hace ${horas} hora${horas === 1 ? "" : "s"}` : `el ${new Date(ms).getDate()}`;
+}
+async function laptopPrendida() {
+  const { laptop } = await puente("laptop");
+  if (viva(laptop)) return "Sí, Rojo está prendido en tu laptop y me escucha. Dime «en la laptop, …» y lo hago allá.";
+  return laptop ? `No: la última vez que vi a Rojo en tu laptop fue ${hace(laptop.vista)}.`
+    : "No veo a Rojo en tu laptop. Prende la laptop y Rojo, y pregúntame otra vez.";
+}
+async function enLaLaptop(orden) {
+  if (!conexion()) throw new SinPuente("Sin puente");
+  const { laptop } = await puente("laptop");
+  if (!viva(laptop)) {
+    return `Rojo no está prendido en tu laptop${laptop ? ` (lo vi por última vez ${hace(laptop.vista)})` : ""}. ` +
+      "Prende la laptop y Rojo, y pídemelo otra vez.";
+  }
+  const { id } = await puente("orden_dejar", { texto: orden });
+  mostrarRojo(`Se lo pasé a tu laptop: «${orden}». Esperando…`);
+  for (let i = 0; i < 30; i++) {
+    await new Promise((listo) => setTimeout(listo, 2000));
+    const r = await puente("orden_ver", { id });
+    if (r.respuesta) return `Tu laptop dice: ${r.respuesta}`;
+  }
+  return "Se lo pasé a tu laptop, pero todavía no contesta. Si tarda, revisa que Rojo esté prendido allá.";
 }
 
 function pideBusqueda(t) {
@@ -964,6 +1064,10 @@ const HERRAMIENTAS = [
     filas: { type: "array", items: { type: "array", items: TEXTO } } }, ["titulo", "columnas"]),
   funcion("recordar", "Guarda un dato que te pidió recordar.", { dato: TEXTO }, ["dato"]),
   funcion("olvidar", "Olvida un dato que tenías guardado.", { dato: TEXTO }, ["dato"]),
+  funcion("en_la_laptop", "Le pide algo a Rojo en la laptop (poner o pausar música, abrir programas, páginas o archivos, " +
+    "Word, Excel, sus apuntes, apagar la laptop…) y devuelve lo que contestó. Úsalo cuando diga «en la laptop…».",
+    { orden: { type: "string", description: "lo que hay que hacer, en palabras de la persona" } }, ["orden"]),
+  funcion("laptop_prendida", "Dice si Rojo está prendido en la laptop."),
 ];
 const HACER = {
   agenda: ({ dia }) => leerAgenda(limpiar(dia || "hoy")),
@@ -982,6 +1086,8 @@ const HACER = {
   tabla: (a) => tabla(a),
   recordar: (a) => recordar(a),
   olvidar: (a) => olvidar(a),
+  en_la_laptop: ({ orden }) => enLaLaptop(orden),
+  laptop_prendida: () => laptopPrendida(),
 };
 
 function sistema() {
@@ -999,8 +1105,8 @@ function sistema() {
     "borrar_evento: te devuelven una pregunta; léela tal cual y espera a que diga que sí. Para recordatorios usa " +
     "recordatorio. WhatsApp: solo dejas el mensaje listo y la persona lo envía. Busca en internet antes de responder " +
     "sobre noticias, precios o datos actuales.\n" +
-    "Desde el celular no puedes leer sus mensajes de WhatsApp, ni sus apuntes en PDF, ni sus documentos de Word o " +
-    "Excel, ni controlar la laptop: eso lo hace Rojo en la laptop.\n\n" +
+    "Desde el celular no puedes leer sus mensajes de WhatsApp. Lo que es de la laptop (sus apuntes en PDF, Word, Excel, " +
+    "la música de la laptop, apagarla) se lo pides a Rojo en la laptop con en_la_laptop.\n\n" +
     `Lo que recuerdas:\n${recuerdos}` };
 }
 
@@ -1114,10 +1220,13 @@ async function actualizarHoy() {
 /** Una vez al día: si el puente de tu cuenta es más viejo que esta app, te avisa cómo actualizarlo. */
 async function revisarPuente() {
   const hoy = isoDia(new Date());
-  if (almacen.leer("puente-revisado", "") === hoy) return;
+  if (almacen.leer("puente-revisado", "") === hoy && almacen.leer("puente-info", null)) return;
   try {
-    const v = Number((await puente("hola")).version) || 0;
+    const hola = await puente("hola");
+    const v = Number(hola.version) || 0;
     almacen.guardar("puente-revisado", hoy);
+    almacen.guardar("puente-info", { voz: Boolean(hola.voz), voz_eleven: hola.voz_eleven || "" });
+    llenarVoces();
     if (v < PUENTE_ESPERADO) {
       aviso(`Tu puente de Google es viejo (versión ${v}). En la laptop: jarvis.bat, opción 15, y luego aquí todo sigue igual.`, 12000);
     }
@@ -1142,10 +1251,15 @@ function revisarEnlace() {
 function llenarVoces() {
   const select = $("voz");
   const lista = voces();
-  const elegida = vozElegida();
-  select.replaceChildren(...(lista.length ? lista.map((v) => Object.assign(document.createElement("option"),
-    { value: v.name, textContent: `${v.name} (${v.lang})`, selected: elegida && v.name === elegida.name }))
-    : [Object.assign(document.createElement("option"), { value: "", textContent: "La del celular" })]));
+  const guardada = vozGuardada();
+  const elegida = guardada.startsWith("eleven:") ? null : vozElegida();
+  const opcion = (value, textContent, selected) => Object.assign(document.createElement("option"), { value, textContent, selected });
+  const eleven = almacen.leer("puente-info", {}).voz || guardada.startsWith("eleven:")
+    ? VOCES_ELEVEN.map(([id, nombre]) => opcion(`eleven:${id}`, `${nombre} · ElevenLabs (la de la laptop)`, guardada === `eleven:${id}`))
+    : [];
+  const delCelular = lista.length ? lista.map((v) => opcion(v.name, `${v.name} (${v.lang})`, Boolean(elegida && v.name === elegida.name)))
+    : [opcion("", "La del celular", !guardada.startsWith("eleven:"))];
+  select.replaceChildren(...eleven, ...delCelular);
 }
 
 function iniciar() {
