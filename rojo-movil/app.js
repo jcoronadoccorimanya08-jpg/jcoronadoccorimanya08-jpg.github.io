@@ -8,7 +8,7 @@
  * ningún dato personal. Otras conexiones: Open-Meteo y la estación del aeropuerto (clima) y el dictado de Chrome.
  */
 
-const VERSION = "1.1";
+const VERSION = "1.2";
 const PUENTE_ESPERADO = 2;          // la versión de puente.gs que esta app necesita
 const SOLO_LEEN = new Set(["hola", "agenda", "buscar_evento", "correos", "groq"]);
 const PREFIJO = "rojo-movil.";
@@ -35,8 +35,9 @@ const QUE_PUEDO = "En el celular puedo leerte tu agenda y agendar, mover o borra
   "hora, dejarte mensajes de WhatsApp listos, ponerte música, abrir tus apps, buscar en internet, armar tablas en " +
   "Google Sheets y conversar. Tus apuntes en PDF, Word, Excel y el control de la laptop los maneja Rojo en la laptop.";
 
-const NOVEDADES = "En la versión 1.1 elijo la velocidad de mi voz en Ajustes, te leo solo los correos importantes " +
-  "si me lo pides, en la noche te muestro también lo de mañana, y si Google falla un momento, vuelvo a intentar.";
+const NOVEDADES = "En la versión 1.2 corregí detalles: un «¿qué?» ya no cuenta como «sí» al borrar un evento y " +
+  "«buenas noches» pasada la medianoche te dice lo del día que empieza. En la 1.1: velocidad de mi voz en Ajustes, " +
+  "correos importantes, lo de mañana en la noche y vuelvo a intentar si Google falla un momento.";
 
 // ------------------------------------------------------------------ guardado (solo «rojo-movil.»)
 const almacen = {
@@ -341,7 +342,7 @@ async function atajo(t, texto) {
   if (/\bque (puedes|sabes) hacer\b|\bpara que sirves\b|\bque cosas haces\b/.test(t)) return QUE_PUEDO;
   if (/\b(que hay de nuevo|novedades|que aprendiste)\b/.test(t)) return NOVEDADES;
 
-  const nombreSolo = t.replace(/\brojo\b/g, " ").trim();
+  const nombreSolo = t.replace(/\brojo\b/g, " ").replace(/\s+/g, " ").trim();
   const hora = ahora.getHours();
   if (/\b(me voy a dormir|me voy a acostar|me voy a la cama|vamos a dormir|hora de dormir|modo (buenas )?noches?)\b/.test(t)
       || (/^(buenas noches)( (entonces|ya|chau|nos vemos))?$/.test(nombreSolo) && (hora >= 21 || hora < 4))) {
@@ -521,8 +522,9 @@ const ORDINALES = { primero: 0, primer: 0, primera: 0, segundo: 1, segunda: 1, t
   cuarto: 3, cuarta: 3, ultimo: -1, ultima: -1 };
 
 function esSi(t) {
-  t = t.replace(/\b(rojo|por favor|porfa|nomas|no mas)\b/g, " ");
-  const SI = /\b(si|sip|ok|okey|claro|correcto|dale|ya|de una|confirmo|confirmado|hazlo|borralo|muevelo|cambialo|adelante|perfecto|listo|exacto|asi es|esta bien|bueno|va|eso|que)\b/g;
+  // «sí», «sí, bórralo», «dale nomás», «claro que sí». Un «¿qué?» o un «eso» sueltos NO son un sí.
+  t = t.replace(/\b(rojo|por favor|porfa|nomas|no mas)\b/g, " ").replace(/\bclaro que si\b/g, "claro si");
+  const SI = /\b(si|sip|ok|okey|claro|correcto|dale|ya|de una|confirmo|confirmado|hazlo|borralo|muevelo|cambialo|adelante|perfecto|listo|exacto|asi es|esta bien|bueno)\b/g;
   if (/\bno\b/.test(t) || !t.match(SI)) return false;
   return !t.replace(SI, " ").trim();
 }
@@ -549,7 +551,7 @@ async function cambioPendiente(t) {
 }
 function elegido(t, lista) {
   for (const [palabra, i] of Object.entries(ORDINALES)) {
-    if (new RegExp(`\\b${palabra}\\b`).test(t)) return lista.at(i) || null;
+    if (new RegExp(`(^|\\b(el|la|lo)\\s+)${palabra}\\b`).test(t)) return lista.at(i) || null;   // «el cuarto», no «y cuarto»
   }
   const palabras = t.replace(/\b(el|la|los|las|de|del|que|ese|esa|rojo)\b/g, " ").split(/\s+/).filter((p) => p.length > 2);
   if (!palabras.length) return null;
@@ -759,11 +761,11 @@ async function clima(lugar, detalle = false) {
     `con ${dia.precipitation_probability_max[1]} por ciento de probabilidad de lluvia.`);
   return partes.join(" ");
 }
-async function climaManana() {
+async function climaManana(i = 1) {
   const [lugar, datos] = await pronostico(ciudad());
   const d = datos.daily;
-  const lluvia = d.precipitation_probability_max[1] || 0;
-  return `Mañana en ${lugar}, entre ${Math.round(d.temperature_2m_min[1])} y ${Math.round(d.temperature_2m_max[1])} grados, ` +
+  const lluvia = d.precipitation_probability_max[i] || 0;
+  return `Mañana en ${lugar}, entre ${Math.round(d.temperature_2m_min[i])} y ${Math.round(d.temperature_2m_max[i])} grados, ` +
     (lluvia >= 30 ? `con ${lluvia} por ciento de probabilidad de lluvia.` : "sin lluvia.");
 }
 
@@ -771,14 +773,15 @@ async function climaManana() {
 async function buenasNoches() {
   const n = nombreCorto();
   const partes = [`Buenas noches${n ? ", " + n : ""}.`];
+  const madrugada = new Date().getHours() < 5;           // a la 1 a. m., «mañana» es el día que empieza
   if (conexion()) {
     try {
-      const lista = await eventos(sumarDias(hoyLocal(), 1), 1);
+      const lista = await eventos(sumarDias(hoyLocal(), madrugada ? 0 : 1), 1);
       partes.push(lista.length ? `Mañana tienes ${lista.length}: ${cosas(lista)}.` : "Mañana no tienes nada en tu agenda.");
     } catch { /* sin agenda */ }
   }
   try {
-    partes.push(await climaManana());
+    partes.push(await climaManana(madrugada ? 0 : 1));
   } catch { /* sin clima */ }
   partes.push("Que descanses.");
   return partes.join(" ");
