@@ -175,8 +175,70 @@ def pagos(dias=7):
         "; ".join(textos) + "."
 
 
+# ---------------------------------------------------------------- tu semana
+SEMANA = {"valq": ("Val Q", "ganaste {g} de {n} días"), "bitacora": ("Bitácora", "{g} de {n} días limpios"),
+          "focusflow": ("Focus Flow", "llegaste a tu meta {g} de {n} días"),
+          "billeflash": ("BilleFlash", "cerraste tu día {g} de {n} veces"),
+          "midiario": ("Mi Diario", "escribiste {g} de {n} días")}
+
+
+def _semana(app: str):
+    """(días cumplidos, días con dato, resumen de hoy) de los últimos 7 días, o None."""
+    frame, _ = _hoy(app)
+    if not frame:
+        return None
+    hoy = datetime.date.today()
+    desde = (hoy - datetime.timedelta(days=6)).isoformat()
+    dias = [d for d in frame.get("days") or [] if desde <= str(d.get("d", "")) <= hoy.isoformat()]
+    if not dias:
+        return None
+    return sum(1 for d in dias if d.get("w")), len(dias), frame
+
+
+def resumen_semana(agenda=None) -> str:
+    """«¿Cómo me fue esta semana?»: los últimos 7 días de cada app (solo números) y lo que viene."""
+    partes, mejor = [], None
+    for app, (nombre, molde) in SEMANA.items():
+        datos = _semana(app)
+        if not datos:
+            continue
+        g, n, frame = datos
+        texto = f"{nombre}: {molde.format(g=g, n=n)}"
+        semana = frame.get("week") if app == "valq" else None
+        if semana and semana.get("goal"):
+            texto += f" (en la semana {semana['n']} del ciclo llevas {semana['won']} de {semana['goal']} para ganarla)"
+        partes.append(texto)
+        if mejor is None or g / n > mejor[1]:
+            mejor = (nombre, g / n)
+    if not partes:
+        return ("Todavía no recibí nada de tus apps. Ábrelas una vez en Chrome de la laptop "
+                "(con el permiso de «Conectar mis apps») y te cuento tu semana.")
+    texto = "En los últimos 7 días: " + "; ".join(partes) + "."
+    if mejor and mejor[1] > 0:
+        texto += f" Donde mejor te fue: {mejor[0]}."
+    viene = []
+    examen = (_hoy("focusflow")[0] or {})
+    if examen.get("examIn") is not None:
+        cuando = ("hoy" if examen["examIn"] == 0 else "mañana" if examen["examIn"] == 1
+                  else f"en {_dias(examen['examIn'])}")
+        viene.append(f"tu próximo examen{(' de ' + examen['examName']) if examen.get('examName') else ''} es {cuando}")
+    if agenda:
+        viene.append(f"en los próximos 7 días tienes {len(agenda)} evento{'s' if len(agenda) != 1 else ''} en tu agenda")
+    if viene:
+        texto += " Lo que viene: " + " y ".join(viene) + "."
+    return texto
+
+
 def preguntar(t: str):
     """Recibe la frase ya limpia (sin tildes). Devuelve la respuesta o None si no es sobre tus apps."""
+    if re.search(r"\b(como me (fue|va)|como voy|que tal me fue|como estuvo|como va|que tal)\b.*\bsemana\b|"
+                 r"\b(resumen|resumeme|balance)\b.*\bsemana\b|\bresumen semanal\b", t):
+        try:
+            import poderes
+            agenda = [e for e in (poderes.eventos_entre(datetime.date.today(), 7) or []) if not e[2].startswith("⏰")]
+        except Exception:
+            agenda = None
+        return resumen_semana(agenda)
     if re.search(r"\b(pagos?|que (tengo que )?pagar|cuentas por pagar)\b", t):
         return pagos(30 if "mes" in t else 7)
     if re.search(r"\b(mis apps|mis aplicaciones|resumen de (mis )?apps|como van mis apps|como voy hoy|mis rachas)\b", t):

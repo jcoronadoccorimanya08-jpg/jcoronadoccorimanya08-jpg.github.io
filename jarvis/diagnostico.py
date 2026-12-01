@@ -24,6 +24,9 @@ from pathlib import Path
 import poderes
 
 NOVEDADES = {
+    34: ("Te cuento cómo te fue en la semana: dime «¿cómo me fue esta semana?». Además corregí detalles: un «¿qué?» "
+         "ya no cuenta como «sí» al borrar un evento, los recordatorios que pones en el celular también suenan en la "
+         "laptop, y «recuérdame…» ya no se confunde con otras órdenes."),
     33: ("Mi menú de jarvis.bat ya dice Rojo: la opción 4 es Rojo con pantalla, la 15 el puente de Google, la 16 "
          "tu celular y la 17 el diagnóstico."),
     32: ("Ahora me reviso solo: dime «diagnóstico» y te digo si algo falla o falta configurar, y «copia el informe» "
@@ -38,6 +41,12 @@ NOVEDADES = {
     27: "Estudio contigo con tus PDFs: te explico, te resumo y te tomo examen oral.",
     26: "Te dejo mensajes de WhatsApp listos y solo los envío si me dices «envíalo».",
 }
+
+
+TITULARES = {34: "Ahora te cuento cómo te fue en la semana.", 33: "Mi menú ya dice Rojo.",
+             32: "Ahora me reviso solo: dime «diagnóstico».", 31: "Ya vivo también en tu celular.",
+             30: "Tengo modo estudio, modo examen y buenas noches.", 29: "Muevo y borro eventos de tu agenda."}
+PRIMERA_CON_NOVEDADES = 32          # antes de esta versión, Rojo no contaba novedades
 
 
 def version() -> int:
@@ -196,8 +205,8 @@ def copiar(texto: str) -> bool:
         os.unlink(f.name)
 
 
-def informe() -> str:
-    resultados = revisar()
+def informe(resultados=None) -> str:
+    resultados = resultados if resultados is not None else revisar()
     texto = "\n".join([
         f"Informe de Rojo · versión {version()} · {datetime.datetime.now():%d/%m/%Y %H:%M}",
         f"{platform.platform()} · Python {sys.version.split()[0]}", "",
@@ -224,21 +233,22 @@ def para_el_saludo() -> str:
     v = version()
     vista = poderes.config().get("version_vista")
     if vista is None:
-        vista = v - 1                                   # primera vez con esto: cuenta lo de esta versión
-    if v <= vista or v not in NOVEDADES:
-        if vista != v and v:
-            poderes.guardar_config(version_vista=v)
+        vista = PRIMERA_CON_NOVEDADES - 1               # nunca contó novedades: desde la primera que las tiene
+    if not v or v <= vista:
         return ""
     poderes.guardar_config(version_vista=v)
-    primera = re.split(r"(?<=[.:;])\s", NOVEDADES[v], maxsplit=1)[0].rstrip(":;")
-    return f"Me actualicé a la versión {v}. {primera} Si quieres saber más, dime: ¿qué hay de nuevo?"
+    titulares = [TITULARES[n] for n in sorted(TITULARES, reverse=True) if vista < n <= v][:2]
+    if not titulares:
+        return ""
+    return f"Me actualicé a la versión {v}. {' '.join(titulares)} Si quieres saber más, dime: ¿qué hay de nuevo?"
 
 
 # ---------------------------------------------------------------- frases
 def preguntar(t: str):
     t = " ".join(t.split())
-    if re.search(r"\b(copia|copiame|manda|mandame|dame|genera|saca|hazme)\b.*\b(informe|reporte)\b|"
-                 r"\breporte de (errores|fallas)\b", t):
+    if re.fullmatch(r"(rojo )?(copia|copiame|manda|mandame|dame|genera|generame|saca|sacame)\s+(el |un |tu |mi )?"
+                    r"(informe|reporte)( de (rojo|errores|fallas|diagnostico|la falla))?( por favor)?", t) or \
+            re.search(r"\b(reporte|informe) de (errores|fallas|rojo)\b", t):
         return informe()
     if re.search(r"\b(diagnostico|haz(te)? un (diagnostico|chequeo)|revisate|chequeate|que (te )?falta configurar|"
                  r"todo esta bien configurado)\b", t) or \

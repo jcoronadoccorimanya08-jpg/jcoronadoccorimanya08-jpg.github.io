@@ -101,7 +101,7 @@ function crearEvento_(p) {
 }
 
 function normal_(texto) {
-  return String(texto || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
+  return String(texto || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
 }
 
 /** Los eventos cuyo título tiene más palabras de las que dijiste (desde hace una hora hasta 4 meses). */

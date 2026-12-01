@@ -1088,14 +1088,17 @@ def main():
     if modo.diagnostico:
         import diagnostico
         print("Revisando…")
-        print(diagnostico.diagnostico())
-        print("\n" + diagnostico.informe())
+        resultados = diagnostico.revisar()
+        print("\n" + diagnostico.tabla(resultados) + "\n")
+        print(diagnostico.hablado(resultados))
+        print("\n" + diagnostico.informe(resultados))
         input("\nAprieta Enter para cerrar. ")
         return
     if modo.celular:
         import celular
         print(celular.mostrar_qr())
         input("\nCuando tu celular diga «¡Listo!», aprieta Enter para cerrar esto. ")
+        celular.borrar_qr()
         return
 
     global MODELO_IA

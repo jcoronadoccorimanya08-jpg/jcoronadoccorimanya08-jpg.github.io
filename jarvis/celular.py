@@ -43,6 +43,10 @@ def pagina_qr(svg: str) -> str:
 </main></body></html>"""
 
 
+def borrar_qr():
+    (poderes.CARPETA / "celular_qr.html").unlink(missing_ok=True)
+
+
 def mostrar_qr() -> str:
     if not puente.conectado():
         return "Primero conecta el puente de Google: jarvis punto bat, opción 15."
@@ -51,5 +55,7 @@ def mostrar_qr() -> str:
     ruta = poderes.CARPETA / "celular_qr.html"
     ruta.write_text(pagina_qr(svg), encoding="utf-8")
     poderes.abrir_url(ruta.as_uri())
-    threading.Timer(90, lambda: ruta.unlink(missing_ok=True)).start()
+    reloj = threading.Timer(90, borrar_qr)
+    reloj.daemon = True
+    reloj.start()
     return "Te puse el código en la pantalla: escanéalo con la cámara de tu celular. Se borra solo en un minuto y medio."

@@ -188,10 +188,11 @@ def _cosas(eventos) -> str:
     return "; ".join(partes) + mas
 
 
-def buenas_noches() -> str:
+def buenas_noches(ahora=None) -> str:
     quien = poderes.nombre_usuario_corto()
     partes = [f"Buenas noches{', ' + quien if quien else ''}."]
-    manana = datetime.date.today() + datetime.timedelta(days=1)
+    ahora = ahora or datetime.datetime.now()
+    manana = ahora.date() + datetime.timedelta(days=0 if ahora.hour < 5 else 1)   # a la 1 a. m., «mañana» es hoy
     try:
         eventos = poderes.eventos_entre(manana, 1)
     except Exception:
@@ -203,9 +204,10 @@ def buenas_noches() -> str:
     try:
         lugar, datos = poderes.pronostico_datos(poderes.ciudad())
         d = datos["daily"]
-        lluvia = d["precipitation_probability_max"][1] or 0
-        partes.append(f"Mañana en {lugar}, entre {round(d['temperature_2m_min'][1])} y "
-                      f"{round(d['temperature_2m_max'][1])} grados, "
+        i = 0 if ahora.hour < 5 else 1
+        lluvia = d["precipitation_probability_max"][i] or 0
+        partes.append(f"Mañana en {lugar}, entre {round(d['temperature_2m_min'][i])} y "
+                      f"{round(d['temperature_2m_max'][i])} grados, "
                       + (f"con {lluvia} por ciento de probabilidad de lluvia." if lluvia >= 30 else "sin lluvia."))
     except Exception:
         pass

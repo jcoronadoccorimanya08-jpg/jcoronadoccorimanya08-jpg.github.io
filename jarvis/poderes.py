@@ -27,6 +27,7 @@ NAVEGADOR = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 # Se llama cuando un recordatorio vence (jarvis.py la conecta con la voz).
 AVISAR = print
 AL_LEER_AGENDA = lambda eventos: None             # jarvis.py la usa para mostrar tu día en la pantalla
+RECORDATORIOS_PROPIOS = set()                       # los que esta laptop ya avisa con su reloj: (título, minuto)
 
 
 # ----------------------------------------------------------------- ajustes
@@ -37,10 +38,17 @@ def config():
         return {}
 
 
+_CANDADO_CONFIG = threading.Lock()
+
+
 def guardar_config(**cambios):
-    datos = config()
-    datos.update(cambios)
-    ARCHIVO_CONFIG.write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
+    """Guarda sin pisar lo que otro hilo guardó al mismo tiempo y sin dejar el archivo a medias si se corta la luz."""
+    with _CANDADO_CONFIG:
+        datos = config()
+        datos.update(cambios)
+        temporal = ARCHIVO_CONFIG.with_name(ARCHIVO_CONFIG.name + ".nuevo")
+        temporal.write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(temporal, ARCHIVO_CONFIG)
 
 
 def documentos() -> Path:
@@ -438,6 +446,7 @@ def vigilar_agenda():
     import time as reloj
     import modos
     avisados = {}                                    # (evento, inicio) -> minutos ya avisados
+    recordados = set()                               # recordatorios ⏰ ya dichos
     while True:
         try:
             antes = config().get("aviso_minutos", [30, 10])
@@ -445,7 +454,14 @@ def vigilar_agenda():
             eventos = eventos_entre(ahora.date(), 1)
             AL_LEER_AGENDA(eventos)
             for fecha, h, titulo, inicio in eventos or []:
-                if inicio is None or titulo.startswith("⏰"):          # los recordatorios ya suenan a su hora
+                if inicio is None:
+                    continue
+                if titulo.startswith("⏰"):                # un recordatorio: se dice a su hora, no 30 y 10 minutos antes
+                    clave = (titulo, inicio.strftime("%Y-%m-%dT%H:%M"))
+                    faltan = (inicio - ahora).total_seconds() / 60
+                    if -3 < faltan <= 0.5 and clave not in recordados and clave not in RECORDATORIOS_PROPIOS:
+                        recordados.add(clave)             # lo pusiste en el celular (o Rojo se reinició)
+                        AVISAR(f"Te recuerdo: {titulo.lstrip('⏰').strip()}.")
                     continue
                 faltan = (inicio - ahora).total_seconds() / 60
                 clave = (titulo, inicio.isoformat())
@@ -589,6 +605,8 @@ def recordar_en(minutos: float, que: str, a_las: datetime.datetime = None):
     en_celular = ""
     if puente.conectado() and minutos >= 1:
         momento = a_las or datetime.datetime.now() + datetime.timedelta(minutes=minutos)
+
+        RECORDATORIOS_PROPIOS.add((f"⏰ {que}", momento.strftime("%Y-%m-%dT%H:%M")))
 
         def agendar():
             try:
@@ -814,38 +832,6 @@ def ejecutar(texto: str):
     if respuesta_puente:
         return respuesta_puente
 
-    # Diagnóstico, informe para mandar y novedades
-    import diagnostico
-    respuesta_diagnostico = diagnostico.preguntar(t)
-    if respuesta_diagnostico:
-        return respuesta_diagnostico
-
-    # Rojo de bolsillo: «conecta mi celular» muestra el código QR
-    if re.search(r"\b(conecta|conectar|vincula|pasa|pon|instala)\b.*\b(mi )?(celular|telefono|movil)\b", t) and \
-            not re.search(r"\b(whatsapp|mensaje|numero)\b", t):
-        import celular
-        return celular.mostrar_qr()
-
-    # Modos (estudio, examen, buenas noches), «¿qué hay en mi pantalla?» y buscar tus archivos
-    import archivos
-    import modos
-    import ojos
-    for respuesta in (modos.preguntar(t), ojos.preguntar(t, texto), archivos.preguntar(t)):
-        if respuesta:
-            return respuesta
-
-    # Tus apuntes: "hazme 5 preguntas de hematología", "explícame la anemia según mis apuntes"
-    import estudio
-    respuesta_estudio = estudio.preguntar(t, texto)
-    if respuesta_estudio:
-        return respuesta_estudio
-
-    # Word y Excel: "escribe en Word: …", "hazme un documento sobre …", "arma una tabla de …", "anota en Excel: …"
-    import oficina
-    respuesta_oficina = oficina.preguntar(t, texto)
-    if respuesta_oficina:
-        return respuesta_oficina
-
     # Recordatorios: "recuérdame en 20 minutos sacar la ropa", "recuérdame a las 8 de la noche llamar a mi mamá"
     if "recuerdame" in t or "avisame" in t:
         original = unicodedata.normalize("NFC", texto)
@@ -874,6 +860,40 @@ def ejecutar(texto: str):
                                             r"\b(hoy|el)\b(?=\s*$)"])
                 que = re.sub(r"^(que|de|para|el|la)\s+", "", que, flags=re.IGNORECASE)
                 return recordar_en((a_las - ahora).total_seconds() / 60, que, a_las)
+
+    # Diagnóstico, informe para mandar y novedades
+    import diagnostico
+    respuesta_diagnostico = diagnostico.preguntar(t)
+    if respuesta_diagnostico:
+        return respuesta_diagnostico
+
+    # Rojo de bolsillo: «conecta mi celular» muestra el código QR
+    if (re.search(r"\b(conecta|conectar|conectame|vincula|vincular)\b.*\b(celular|telefono|movil)\b", t)
+            or re.search(r"\b(rojo|tu|te)\s+en\s+(mi|el)\s+(celular|telefono|movil)\b", t)
+            or re.search(r"\b(instala(te)?|pasate|ponte)\b.*\b(celular|telefono|movil)\b", t)) and \
+            not re.search(r"\b(whatsapp|mensaje|numero|llamada|llama)\b", t):
+        import celular
+        return celular.mostrar_qr()
+
+    # Modos (estudio, examen, buenas noches), «¿qué hay en mi pantalla?» y buscar tus archivos
+    import archivos
+    import modos
+    import ojos
+    for respuesta in (modos.preguntar(t), ojos.preguntar(t, texto), archivos.preguntar(t)):
+        if respuesta:
+            return respuesta
+
+    # Tus apuntes: "hazme 5 preguntas de hematología", "explícame la anemia según mis apuntes"
+    import estudio
+    respuesta_estudio = estudio.preguntar(t, texto)
+    if respuesta_estudio:
+        return respuesta_estudio
+
+    # Word y Excel: "escribe en Word: …", "hazme un documento sobre …", "arma una tabla de …", "anota en Excel: …"
+    import oficina
+    respuesta_oficina = oficina.preguntar(t, texto)
+    if respuesta_oficina:
+        return respuesta_oficina
 
     # Volumen
     if "volumen" in t or "silencio" in t or "silencia" in t or "mutea" in t:

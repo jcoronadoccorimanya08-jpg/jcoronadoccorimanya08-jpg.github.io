@@ -78,10 +78,11 @@ def conectar(url: str) -> str:
     url = (url or "").strip()
     if not url.startswith("https://script.google.com/") or not url.rstrip("/").endswith("/exec"):
         return "Esa no parece la dirección del puente: debe empezar con https://script.google.com/ y terminar en /exec."
-    clave = secrets.token_urlsafe(32)
+    mismo = datos().get("url") == url and datos().get("clave")
+    clave = datos()["clave"] if mismo else secrets.token_urlsafe(32)   # el mismo puente: tu celular sigue conectado
     cuerpo = {"accion": "configurar", "clave_nueva": clave, "groq": gratis.leer_clave() or ""}
-    if datos().get("url") == url and datos().get("clave"):
-        cuerpo["clave"] = datos()["clave"]                # el mismo puente: se cambia la clave con la de antes
+    if mismo:
+        cuerpo["clave"] = clave
     try:
         respuesta = _enviar(url, cuerpo)
     except Exception as e:
@@ -94,10 +95,24 @@ def conectar(url: str) -> str:
     poderes.guardar_config(puente={"url": url, "clave": clave})
     try:
         llamar("hola")
-        llamar("contactos", guardar=poderes.contactos())   # tus contactos de WhatsApp, también para el celular
+        sincronizar_contactos()                            # tus contactos de WhatsApp, juntos con los del celular
     except Exception as e:
         return f"Guardé el puente, pero la prueba falló: {str(e)[:120]}"
     return "¡Listo! El puente de Google está conectado: agenda al instante, Gmail y tu celular."
+
+
+def actualizar_groq() -> str:
+    """Si cambias tu clave de Groq (opción 11), el puente también la cambia (para el celular)."""
+    import gratis
+    if not conectado():
+        return ""
+    d = datos()
+    try:
+        r = _enviar(d["url"], {"accion": "configurar", "clave": d["clave"], "clave_nueva": d["clave"],
+                               "groq": gratis.leer_clave() or ""})
+    except Exception as e:
+        return f"No pude pasarle la clave nueva al puente: {str(e)[:80]}"
+    return "Tu celular también usa la clave nueva." if r.get("ok") else f"El puente respondió: {r.get('error')}"
 
 
 def sincronizar_contactos() -> dict:
@@ -347,12 +362,13 @@ def confirmar_cambio() -> str:
 
 
 SI = (r"\b(si|sip|ok|okey|claro|correcto|dale|ya|de una|confirmo|confirmado|hazlo|borralo|muevelo|cambialo|adelante|"
-      r"perfecto|listo|exacto|asi es|esta bien|bueno|va|eso|que)\b")
+      r"perfecto|listo|exacto|asi es|esta bien|bueno)\b")
 
 
 def _es_si(t: str) -> bool:
-    """«sí», «sí, bórralo», «dale nomás», «claro que sí, Rojo»..."""
+    """«sí», «sí, bórralo», «dale nomás», «claro que sí, Rojo»... Un «¿qué?» o un «eso» sueltos NO son un sí."""
     t = re.sub(r"\b(rojo|por favor|porfa|nomas|no mas)\b", " ", t)
+    t = re.sub(r"\bclaro que si\b", "claro si", t)
     if re.search(r"\bno\b", t) or not re.search(SI, t):
         return False
     return not re.sub(SI, " ", t).strip()
@@ -366,7 +382,7 @@ def _es_no(t: str) -> bool:
 def _elegido(t: str, lista):
     """Tu respuesta a «¿cuál?»: el evento que nombraste, o None."""
     for palabra, i in ORDINALES.items():
-        if re.search(rf"\b{palabra}\b", t):
+        if re.search(rf"(^|\b(el|la|lo)\s+){palabra}\b", t):
             return lista[i] if -len(lista) <= i < len(lista) else None
     palabras, dia, horas = _leer_frase(t)
     quedan = [e for e in lista
@@ -395,6 +411,9 @@ def orden(t: str):
             if ev:
                 return _elegir(e["accion"], [ev], e["fecha"], e["hora"])
 
+    if re.match(r"(rojo\s+)?(recuerdame|avisame)\b", t):
+        return None                                       # «recuérdame borrar el evento…» es un recordatorio
+
     # «Borra el práctico de hematología de mi agenda», «elimina el evento de mañana a las 8»
     if re.search(r"\b(borra|borrame|elimina|eliminame|quita|quitame|cancela|cancelame|saca|sacame)\b", t) \
             and re.search(r"\b(agenda|calendario|evento|eventos)\b", t):
@@ -410,7 +429,8 @@ def orden(t: str):
     m = re.search(r"\b(mueve|muevelo|cambia|cambialo|reprograma|reprogramalo|pasa|pasalo|posterga|postergalo|adelanta|"
                   r"adelantalo|corre|correlo)\s+(?P<que>.+?)\s+(para|al|a)\s+(el\s+)?(?P<destino>"
                   r"(hoy|pasado manana|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b.*|"
-                  r"las?\s+(\d{1,2}|una)\b.*)$", t)
+                  r"las?\s+(\d{1,2}|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)\b.*|"
+                  r"(mediodia|medio dia|medianoche)\b.*)$", t)
     if m and conectado():
         palabras, dia, horas = _leer_frase(m.group("que"))
         if not palabras and not dia:

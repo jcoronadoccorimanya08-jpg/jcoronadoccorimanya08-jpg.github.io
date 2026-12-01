@@ -96,7 +96,8 @@ class Gratis:
             "enviar_whatsapp": lambda: poderes.enviar_whatsapp(),
             "guardar_contacto": lambda nombre, numero: poderes.guardar_contacto(nombre, numero),
             "controlar_pc": lambda accion: poderes.controlar_pc(accion),
-            "mis_apps": lambda app: __import__("apps").pagos(30) if app == "pagos" else (
+            "mis_apps": lambda app: __import__("apps").resumen_semana() if app == "semana" else
+                __import__("apps").pagos(30) if app == "pagos" else (
                 __import__("apps").resumen(app) if app in __import__("apps").NOMBRES
                 else __import__("apps").resumen_todas()),
             "buscar_en_internet": lambda consulta: "\n".join(poderes.buscar_web(consulta)) or "Sin resultados.",
@@ -177,6 +178,9 @@ def guardar_clave():
     ARCHIVO_CLAVE.write_text(clave, encoding="utf-8")
     poderes.guardar_config(modelo_groq=elegido)
     print(f"Conectado. Modelo: {elegido}. Probando...")
+    import puente
+    if puente.conectado():
+        print(puente.actualizar_groq())
     try:
         prueba = Gratis("Eres Jarvis. Responde en una frase, en español.", lambda: [], str, str)
         print("Groq dice:", prueba.responder("Salúdame y dime que ya estás conectado."))

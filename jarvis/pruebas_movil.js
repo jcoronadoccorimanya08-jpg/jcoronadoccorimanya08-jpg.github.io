@@ -52,7 +52,7 @@ function puenteFalso() {
     const dicho = sinTildes(String(ultimo.content));
     if (dicho.includes('borra')) {
       return { choices: [{ message: { content: '', tool_calls: [{ id: 'l1', type: 'function',
-        function: { name: 'borrar_evento', arguments: JSON.stringify({ buscar: 'práctico hematología' }) } }] } }] };
+        function: { name: 'borrar_evento', arguments: JSON.stringify({ buscar: 'práctico hematología', dia: hoyLaPaz() }) } }] } }] };
     }
     return { choices: [{ message: { content: 'Hola, soy **Rojo**, tu asistente.' } }] };
   };
@@ -180,9 +180,12 @@ async function main() {
 
   // 4. El cerebro (Groq por el puente): borrar pregunta antes, y solo borra con «sí»
   assert.strictEqual(await preguntar('Hola Rojo'), 'Hola, soy Rojo, tu asistente.');
-  const pregunta = await preguntar('Borra el práctico de hematología');
+  const pregunta = await preguntar('Borra el práctico de hematología de hoy');
   assert.match(pregunta, /^¿Borro «Práctico de Hematología», el \w+ \d+ a las 8:15 de la noche\? Di «sí» para confirmar\.$/);
   assert.strictEqual(falso.estado.eventos.length, 1);
+  await preguntar('¿Qué?');                                                // no escuchó bien: eso NO es un «sí»
+  assert.strictEqual(falso.estado.eventos.length, 1);
+  assert.match(await preguntar('Borra el práctico de hematología de hoy'), /^¿Borro «Práctico de Hematología»/);
   assert.strictEqual(await preguntar('Sí, bórralo'), 'Listo, borré «Práctico de Hematología» de tu agenda.');
   assert.strictEqual(falso.estado.eventos.length, 0);
 

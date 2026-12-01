@@ -55,7 +55,8 @@ HERRAMIENTAS = [
                                       "Con 'eso' o 'la pestaña' cierra lo último que se abrió.",
      "input_schema": {"type": "object", "properties": {"que": {"type": "string"}}, "required": ["que"]}},
     {"name": "mis_apps", "description": "Lo de hoy en las apps del usuario: racha, hábitos, gastos, estudio, diario "
-                                        "o sus pagos fijos. app: todas, valq, bitacora, billeflash, focusflow, midiario o pagos.",
+                                        "o sus pagos fijos. app: todas, valq, bitacora, billeflash, focusflow, midiario, "
+                                        "pagos, o semana (cómo le fue en los últimos 7 días).",
      "input_schema": {"type": "object", "properties": {"app": {"type": "string"}}, "required": ["app"]}},
     {"name": "controlar_pc", "description": "Acciones en la laptop: minimizar_todo (mostrar el escritorio), "
                                             "captura_pantalla, bloquear, subir_volumen, bajar_volumen, silenciar, "
@@ -187,7 +188,8 @@ class Nube:
             "enviar_whatsapp": lambda: poderes.enviar_whatsapp(),
             "guardar_contacto": lambda nombre, numero: poderes.guardar_contacto(nombre, numero),
             "controlar_pc": lambda accion: poderes.controlar_pc(accion),
-            "mis_apps": lambda app: __import__("apps").pagos(30) if app == "pagos" else (
+            "mis_apps": lambda app: __import__("apps").resumen_semana() if app == "semana" else
+                __import__("apps").pagos(30) if app == "pagos" else (
                 __import__("apps").resumen(app) if app in __import__("apps").NOMBRES
                 else __import__("apps").resumen_todas()),
         }

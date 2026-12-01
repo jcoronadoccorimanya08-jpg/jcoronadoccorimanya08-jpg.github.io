@@ -597,7 +597,7 @@ class PuenteFalso:
     """Lo que hace puente.gs, simulado en memoria (el puente de verdad se prueba con: node pruebas_puente.js)."""
 
     def __init__(self, clave="k" * 43):
-        self.eventos, self.hecho, self.siguiente, self.clave = [], [], 1, clave
+        self.eventos, self.hecho, self.siguiente, self.clave, self.contactos = [], [], 1, clave, {}
 
     def agregar(self, titulo, inicio, todo_el_dia=False, id_=None):
         ev = {"id": id_ or f"ev{self.siguiente}", "titulo": titulo, "inicio": inicio.isoformat(),
@@ -626,7 +626,9 @@ class PuenteFalso:
         if a == "hola":
             return {"ok": True, "version": 1}
         if a == "contactos":
-            return {"ok": True, "contactos": cuerpo.get("guardar") or {}}
+            if cuerpo.get("guardar") is not None:
+                self.contactos = dict(cuerpo["guardar"])
+            return {"ok": True, "contactos": dict(self.contactos)}
         if a == "agenda":
             return {"ok": True, "eventos": dentro}
         if a == "buscar_evento":
@@ -886,10 +888,11 @@ def buenas_noches_resume_manana_y_luego_calla():
     original_timer = threading.Timer
     threading.Timer = lambda segundos, f: types.SimpleNamespace(start=f)
     try:
-        r = poderes.ejecutar("Me voy a dormir")
+        assert poderes.ejecutar("Me voy a dormir").startswith("Buenas noches")      # la frase llega a su modo
+        r = modos.buenas_noches(ahora=datetime.datetime.combine(datetime.date.today(), datetime.time(22, 30)))
         assert r.startswith("Buenas noches") and "Mañana tienes 1: a las 8 de la mañana, Práctico de Hematología." in r, r
         assert "entre 12 y 25 grados, sin lluvia." in r and r.endswith("Que descanses."), r
-        assert pantallas == ["apagada"] and modos.callado()
+        assert pantallas == ["apagada", "apagada"] and modos.callado()
         r = poderes.ejecutar("Buenos días")
         assert not modos.callado() and "Hoy no tienes nada en tu agenda." in r, r
     finally:
@@ -1139,6 +1142,169 @@ def puente_reintenta_solo_lo_que_lee_y_correos_importantes():
     finally:
         puente._enviar = original
         puente.time.sleep = original_sleep
+
+
+# ---------------------------------------------------------------- versión 34: lo que se corrigió en la revisión
+@prueba
+def frases_que_no_se_confunden():
+    import oficina
+    import modos
+    import puente
+    original = puente._enviar
+    falso = PuenteFalso()
+    con_puente(falso)
+    pedidos = []
+    original_doc, original_url = oficina.documento_sobre, poderes.abrir_url
+    oficina.documento_sobre = lambda tema, con_apuntes=False: pedidos.append(tema) or "documento"
+    poderes.abrir_url = lambda *a, **k: None
+    originales = (threading.Timer, threading.Thread)
+    threading.Timer = lambda segundos, f: types.SimpleNamespace(start=lambda: None, daemon=True)
+    threading.Thread = lambda target=None, daemon=None, args=(): types.SimpleNamespace(start=lambda: target(*args))
+    try:
+        # «hazme un informe sobre…» es un documento de Word, no el informe de fallas de Rojo
+        assert poderes.ejecutar("Hazme un informe sobre la anemia ferropénica") == "documento"
+        assert pedidos == ["la anemia ferropénica"], pedidos
+        # «recuérdame…» gana a los modos, al correo y a la agenda
+        r = poderes.ejecutar("Recuérdame mañana a las 8 que voy a estudiar anatomía")
+        assert r.startswith("Listo. Te recuerdo") and "estudiar anatomía" in r and modos.ESTADO["modo"] is None, r
+        r = poderes.ejecutar("Recuérdame en 10 minutos revisar mis correos")
+        assert r.startswith("Listo. En 10 minutos te recuerdo revisar mis correos"), r
+        # un «¿qué?» o un «eso» sueltos no confirman un borrado; «claro que sí» sí
+        assert not puente._es_si("que") and not puente._es_si("eso") and not puente._es_si("va")
+        assert puente._es_si("claro que si") and puente._es_si("si borralo nomas")
+        # «el cuarto» de la lista sí; «las ocho y cuarto» no es un ordinal
+        lista = [{"id": f"e{i}", "titulo": f"Clase {i}", "inicio": "2026-12-05T12:00:00+00:00"} for i in range(5)]
+        assert puente._elegido("el segundo", lista)["id"] == "e1"
+        assert puente._elegido("la de las ocho y cuarto", lista) is None
+        # «mueve … a las ocho» con la hora en palabras
+        manana = datetime.date.today() + datetime.timedelta(days=1)
+        zona = datetime.datetime.now().astimezone().tzinfo
+        falso.agregar("Clase de Anatomía", datetime.datetime.combine(manana, datetime.time(10), zona))
+        r = poderes.ejecutar("Mueve la clase de anatomía a las ocho")
+        assert r.startswith("¿Muevo «Clase de Anatomía»") and "a las 8 de la mañana?" in r, r
+        poderes.ejecutar("no")
+        # «conecta mi celular» sí; «pon el celular en silencio» no
+        assert "opción" not in (poderes.ejecutar("pon el celular en silencio") or "")
+    finally:
+        puente._enviar = original
+        oficina.documento_sobre, poderes.abrir_url = original_doc, original_url
+        threading.Timer, threading.Thread = originales
+
+
+@prueba
+def puente_reconectado_conserva_la_clave_y_los_contactos():
+    import puente
+    original = puente._enviar
+    falso = PuenteFalso(clave=None)
+    con_puente(falso)
+    limpiar_config()
+    (Path(gratis.CARPETA) / "clave_groq.txt").write_text("gsk_vieja", encoding="utf-8")
+    try:
+        url = "https://script.google.com/macros/s/ABC/exec"
+        assert puente.conectar(url).startswith("¡Listo!")
+        clave = poderes.config()["puente"]["clave"]
+        falso("", {"accion": "contactos", "clave": clave, "guardar": {"papa": {"nombre": "Papá", "numero": "+59170000000"}}})
+        assert puente.conectar(url).startswith("¡Listo!")          # otra vez con la misma dirección
+        assert poderes.config()["puente"]["clave"] == clave       # el celular sigue conectado
+        assert "papa" in poderes.contactos()                       # el contacto del celular no se perdió
+        (Path(gratis.CARPETA) / "clave_groq.txt").write_text("gsk_nueva", encoding="utf-8")
+        assert puente.actualizar_groq() == "Tu celular también usa la clave nueva."
+        assert falso.hecho[-1] == ("configurar", clave, "gsk_nueva"), falso.hecho[-1]
+    finally:
+        puente._enviar = original
+
+
+@prueba
+def config_se_guarda_entera_aunque_escriban_varios_a_la_vez():
+    limpiar_config()
+    hilos = [threading.Thread(target=poderes.guardar_config, kwargs={f"dato{i}": i}) for i in range(12)]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join()
+    datos = poderes.config()
+    assert all(datos.get(f"dato{i}") == i for i in range(12)), datos
+    assert not list(Path(jarvis.CARPETA).glob("config.json.nuevo"))
+
+
+@prueba
+def noche_novedades_y_recordatorios_del_celular():
+    import diagnostico
+    import modos
+    import puente
+    original = puente._enviar
+    falso = PuenteFalso()
+    con_puente(falso)
+    hoy = datetime.date.today()
+    zona = datetime.datetime.now().astimezone().tzinfo
+    falso.agregar("Práctico de Hematología", datetime.datetime.combine(hoy, datetime.time(8), zona) + datetime.timedelta(days=1))
+    original_pronostico, original_timer = poderes.pronostico_datos, threading.Timer
+    poderes.pronostico_datos = lambda lugar: (_ for _ in ()).throw(OSError("sin internet"))
+    threading.Timer = lambda segundos, f: types.SimpleNamespace(start=lambda: None)
+    try:
+        # pasada la medianoche, «buenas noches» cuenta lo del día que empieza
+        madrugada = datetime.datetime.combine(hoy + datetime.timedelta(days=1), datetime.time(1, 0))
+        r = modos.buenas_noches(ahora=madrugada)
+        assert "Mañana tienes 1: a las 8 de la mañana, Práctico de Hematología." in r, r
+        modos.ESTADO["modo"] = None
+        # el saludo cuenta lo nuevo una vez (como mucho dos titulares)
+        limpiar_config()
+        v = diagnostico.version()
+        r = diagnostico.para_el_saludo()
+        assert r.startswith(f"Me actualicé a la versión {v}. {diagnostico.TITULARES[v]}"), r
+        assert r.count(".") <= 4 and diagnostico.para_el_saludo() == ""
+        # un recordatorio que pusiste en el celular también suena en la laptop, a su hora
+        con_puente(falso)
+        ahora = datetime.datetime.now().astimezone()
+        falso.eventos.clear()
+        falso.agregar("⏰ sacar la ropa", ahora + datetime.timedelta(seconds=10))
+        propio = ahora + datetime.timedelta(seconds=20)
+        falso.agregar("⏰ tomar agua", propio)
+        poderes.RECORDATORIOS_PROPIOS.add(("⏰ tomar agua", propio.strftime("%Y-%m-%dT%H:%M")))
+        dichos = []
+        poderes.AVISAR = dichos.append
+        import time as reloj
+        original_sleep = reloj.sleep
+
+        def dormir(_):
+            raise KeyboardInterrupt
+        reloj.sleep = dormir
+        try:
+            poderes.vigilar_agenda()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            reloj.sleep = original_sleep
+        assert dichos == ["Te recuerdo: sacar la ropa."], dichos
+    finally:
+        puente._enviar = original
+        poderes.pronostico_datos, threading.Timer = original_pronostico, original_timer
+        poderes.RECORDATORIOS_PROPIOS.clear()
+
+
+@prueba
+def como_me_fue_esta_semana():
+    import apps
+    limpiar_config()
+    hoy = datetime.date.today()
+    dias = lambda ganados: [{"d": (hoy - datetime.timedelta(days=6 - i)).isoformat(), "p": 80, "w": i < ganados}
+                            for i in range(7)]
+    apps.guardar(json.dumps({"app": "valq", "v": 1, "today": hoy.isoformat(), "streak": 3, "days": dias(5),
+                             "week": {"n": 3, "start": hoy.isoformat(), "len": 7, "won": 4, "goal": 6}}))
+    apps.guardar(json.dumps({"app": "bitacora", "v": 1, "today": hoy.isoformat(), "days": dias(6)}))
+    apps.guardar(json.dumps({"app": "focusflow", "v": 1, "today": hoy.isoformat(), "days": dias(2),
+                             "examIn": 3, "examName": "Hematología"}))
+    poderes.eventos_entre = lambda desde, dias=1: [(hoy, "10:00", "Clase", None), (hoy, "11:00", "⏰ agua", None)]
+    try:
+        r = poderes.ejecutar("¿Cómo me fue esta semana?")
+        assert r == ("En los últimos 7 días: Val Q: ganaste 5 de 7 días (en la semana 3 del ciclo llevas 4 de 6 para "
+                     "ganarla); Bitácora: 6 de 7 días limpios; Focus Flow: llegaste a tu meta 2 de 7 días. "
+                     "Donde mejor te fue: Bitácora. Lo que viene: tu próximo examen de Hematología es en 3 días y en "
+                     "los próximos 7 días tienes 1 evento en tu agenda."), r
+        assert poderes.ejecutar("¿Qué tengo esta semana?") != r            # eso sigue siendo tu agenda
+    finally:
+        (Path(jarvis.CARPETA) / "apps.json").unlink(missing_ok=True)
+        poderes.eventos_entre = EVENTOS_ENTRE_REAL
 
 
 # ---------------------------------------------------------------- correr

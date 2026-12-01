@@ -193,3 +193,16 @@ Luego, en Chrome del celular: menú ⋮ → «Agregar a la pantalla principal».
 - **Correos importantes**: «¿tengo correos importantes?».
 - **Puente más firme**: si Google falla un momento, Rojo reintenta lo que solo lee (nunca un borrado).
 - **Pantalla**: muestra tu agenda de hoy y tiene botones de diagnóstico, informe y novedades.
+
+## Versión 34: revisión completa
+
+- **«¿Cómo me fue esta semana?»** (`apps.py`): los últimos 7 días de cada app (solo números: días ganados, limpios,
+  con tu meta, cerrados o escritos), dónde te fue mejor, tu próximo examen y cuántos eventos vienen.
+- **Recordatorios del celular en la laptop**: los «⏰» que pones en el celular también suenan en la laptop a su hora
+  (y los de la laptop siguen sonando aunque Rojo se haya reiniciado).
+- **Correcciones**: «hazme un informe sobre…» vuelve a ser un documento de Word; «recuérdame…» gana a los modos, al
+  correo y a la agenda; un «¿qué?», «eso» o «va» sueltos ya no confirman un borrado; «las ocho y cuarto» ya no se
+  toma como «el cuarto» de una lista; «mueve … a las ocho» con la hora en palabras; volver a conectar el mismo puente
+  no desconecta el celular ni borra sus contactos; cambiar la clave de Groq también la cambia en el puente;
+  «buenas noches» pasada la medianoche cuenta lo del día que empieza; config.json se guarda entero aunque escriban
+  varios a la vez; el código QR se borra al apretar Enter; el saludo cuenta lo nuevo con frases completas.
