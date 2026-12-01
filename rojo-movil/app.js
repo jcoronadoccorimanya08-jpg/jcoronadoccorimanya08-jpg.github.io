@@ -8,7 +8,7 @@
  * ningún dato personal. Otras conexiones: Open-Meteo y la estación del aeropuerto (clima) y el dictado de Chrome.
  */
 
-const VERSION = "1.3";
+const VERSION = "1.4";
 const PUENTE_ESPERADO = 3;          // la versión de puente.gs que esta app necesita
 const SOLO_LEEN = new Set(["hola", "agenda", "buscar_evento", "correos", "groq"]);
 const PREFIJO = "rojo-movil.";
@@ -285,7 +285,10 @@ async function hablar(texto) {
       await hablarEleven(texto, guardada.slice(7));
       return;
     } catch (e) {
-      if (!avisoVoz) aviso(`No pude usar la voz de ElevenLabs (${e.message}). Por ahora uso la del celular.`, 9000);
+      const motivo = /no tiene tu clave/.test(e.message)
+        ? "tu puente todavía no tiene tu clave de ElevenLabs: en la laptop abre jarvis.bat, opción 15"
+        : e.message;
+      if (!avisoVoz) aviso(`No pude usar la voz de ElevenLabs (${motivo}). Por ahora uso la del celular.`, 12000);
       avisoVoz = true;
       if (callado) return;
     }
@@ -1220,13 +1223,15 @@ async function actualizarHoy() {
 /** Una vez al día: si el puente de tu cuenta es más viejo que esta app, te avisa cómo actualizarlo. */
 async function revisarPuente() {
   const hoy = isoDia(new Date());
-  if (almacen.leer("puente-revisado", "") === hoy && almacen.leer("puente-info", null)) return;
+  const info = almacen.leer("puente-info", null);
+  if (info && Date.now() - (info.cuando || 0) < 300000) return;
   try {
     const hola = await puente("hola");
     const v = Number(hola.version) || 0;
-    almacen.guardar("puente-revisado", hoy);
-    almacen.guardar("puente-info", { voz: Boolean(hola.voz), voz_eleven: hola.voz_eleven || "" });
+    almacen.guardar("puente-info", { voz: Boolean(hola.voz), voz_eleven: hola.voz_eleven || "", version: v, cuando: Date.now() });
     llenarVoces();
+    if (almacen.leer("puente-revisado", "") === hoy) return;          // el aviso de versión, una vez al día
+    almacen.guardar("puente-revisado", hoy);
     if (v < PUENTE_ESPERADO) {
       aviso(`Tu puente de Google es viejo (versión ${v}). En la laptop: jarvis.bat, opción 15, y luego aquí todo sigue igual.`, 12000);
     }
@@ -1254,7 +1259,7 @@ function llenarVoces() {
   const guardada = vozGuardada();
   const elegida = guardada.startsWith("eleven:") ? null : vozElegida();
   const opcion = (value, textContent, selected) => Object.assign(document.createElement("option"), { value, textContent, selected });
-  const eleven = almacen.leer("puente-info", {}).voz || guardada.startsWith("eleven:")
+  const eleven = conexion() || guardada.startsWith("eleven:")
     ? VOCES_ELEVEN.map(([id, nombre]) => opcion(`eleven:${id}`, `${nombre} · ElevenLabs (la de la laptop)`, guardada === `eleven:${id}`))
     : [];
   const delCelular = lista.length ? lista.map((v) => opcion(v.name, `${v.name} (${v.lang})`, Boolean(elegida && v.name === elegida.name)))
