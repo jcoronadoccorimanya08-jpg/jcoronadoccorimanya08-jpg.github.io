@@ -32,7 +32,7 @@ const sinTildes = (t) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''
 // Lo que hace puente.gs (y Groq detrás), simulado.
 function puenteFalso() {
   const estado = { eventos: [], hecho: [], contactos: { mama: { nombre: 'Mamá', numero: '+59171234567' } }, siguiente: 1,
-    version: 2, fallarUnaVez: false };
+    version: 3, fallarUnaVez: false, laptop: null, ordenes: [], voces: [] };
   const agregar = (titulo, inicio, fin) => {
     const ev = { id: `ev${estado.siguiente++}`, titulo, inicio: new Date(inicio).toISOString(),
       fin: new Date(fin || new Date(inicio).getTime() + 36e5).toISOString(), todo_el_dia: false };
@@ -60,7 +60,11 @@ function puenteFalso() {
     if (p.clave !== CLAVE) return { ok: false, error: 'Clave incorrecta.' };
     estado.hecho.push(p);
     switch (p.accion) {
-      case 'hola': return { ok: true, version: estado.version };
+      case 'hola': return { ok: true, version: estado.version, voz: false };
+      case 'voz': estado.voces.push(p.voz); return { ok: true, audio: 'AAAA', formato: 'mp3' };
+      case 'laptop': return { ok: true, laptop: estado.laptop };
+      case 'orden_dejar': estado.ordenes.push({ id: 'o1', texto: p.texto }); return { ok: true, id: 'o1', laptop: estado.laptop };
+      case 'orden_ver': return { ok: true, tomada: true, respuesta: 'Poniendo Soda Stereo.', laptop: estado.laptop };
       case 'agenda': return { ok: true, eventos: dentro(p) };
       case 'buscar_evento': {
         const palabras = sinTildes(p.buscar).split(/\s+/).filter((x) => x.length > 2);
@@ -122,6 +126,10 @@ async function main() {
     window.__abiertos = [];
     window.open = (url) => { window.__abiertos.push(url); return null; };
     window.__velocidades = [];
+    window.__audios = [];
+    window.Audio = class { constructor(src) { this.src = src; }
+      play() { window.__audios.push(this.src); setTimeout(() => this.onended && this.onended(), 0); return Promise.resolve(); }
+      pause() {} };
     const sintesis = { speak: (u) => { window.__dichos.push(u.text); window.__velocidades.push(u.rate);
       setTimeout(() => u.onend && u.onend(), 0); },
       cancel() {}, getVoices: () => [], addEventListener() {} };
@@ -191,7 +199,7 @@ async function main() {
 
   // 5. Recordatorio: queda en Google Calendar con aviso a la hora
   assert.match(await preguntar('Recuérdame en 20 minutos sacar la ropa'),
-    /^Listo, te aviso (hoy|mañana) a las [\d:]+ de la \w+: sacar la ropa\. Queda en tu Google Calendar/);
+    /^Listo, te aviso (hoy|mañana) a las [\d:]+ (de la \S+|del mediodía): sacar la ropa\. Queda en tu Google Calendar/);
   const recordatorio = falso.estado.eventos.at(-1);
   assert.strictEqual(recordatorio.titulo, '⏰ sacar la ropa');
   assert.strictEqual(recordatorio.aviso, 0);
@@ -208,6 +216,21 @@ async function main() {
   await preguntar('¿Qué hora es?');
   assert.ok(Math.abs(await pagina.evaluate(() => window.__velocidades.at(-1)) - 1.3) < 0.001);
 
+  // 6b. Versión 1.3: órdenes a la laptop y la voz de ElevenLabs
+  assert.match(await preguntar('En la laptop, pon música de Soda Stereo'), /^Rojo no está prendido en tu laptop/);
+  assert.strictEqual(falso.estado.ordenes.length, 0);                    // apagada: no deja la orden
+  falso.estado.laptop = { vista: Date.now() };
+  assert.match(await preguntar('¿Está prendida mi laptop?'), /^Sí, Rojo está prendido en tu laptop/);
+  assert.strictEqual(await preguntar('Rojo, dile a la laptop que abra Word'), 'Tu laptop dice: Poniendo Soda Stereo.');
+  assert.strictEqual(falso.estado.ordenes.at(-1).texto, 'Abre Word');
+  await pagina.evaluate(() => localStorage.setItem('rojo-movil.voz', JSON.stringify('eleven:voz-de-prueba')));
+  const antes = await pagina.evaluate(() => window.__dichos.length);
+  await preguntar('¿Qué hora es?');
+  assert.strictEqual(falso.estado.voces.at(-1), 'voz-de-prueba');
+  assert.strictEqual(await pagina.evaluate(() => window.__audios.at(-1)), 'data:audio/mpeg;base64,AAAA');
+  assert.strictEqual(await pagina.evaluate(() => window.__dichos.length), antes);   // no usó la voz del celular
+  await pagina.evaluate(() => localStorage.removeItem('rojo-movil.voz'));
+
   // 7. En la noche, la tarjeta muestra también lo de mañana; si el puente es viejo, avisa cómo actualizarlo
   const manana = new Date(new Date(`${hoyLaPaz()}T12:00:00-04:00`).getTime() + 864e5).toISOString().slice(0, 10);
   falso.estado.eventos.push({ id: 'evm', titulo: 'Clase de Anatomía', inicio: new Date(`${manana}T08:00:00-04:00`).toISOString(),
@@ -218,7 +241,7 @@ async function main() {
   await noche.addInitScript(() => localStorage.removeItem('rojo-movil.puente-revisado'));
   await noche.goto(`${sitio}/rojo-movil/`);
   await noche.waitForSelector('#hoy-lista .subtitulo');
-  assert.match(await noche.textContent('#hoy-lista'), /Mañana, \w+ \d+\s*08:00\s*Clase de Anatomía/);
+  assert.match(await noche.textContent('#hoy-lista'), /Mañana, \S+ \d+\s*08:00\s*Clase de Anatomía/);
   await noche.waitForSelector('#aviso:not(.oculto)');
   assert.match(await noche.textContent('#aviso'), /^Tu puente de Google es viejo \(versión 1\)/);
   await noche.close();

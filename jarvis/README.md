@@ -206,3 +206,12 @@ Luego, en Chrome del celular: menú ⋮ → «Agregar a la pantalla principal».
   no desconecta el celular ni borra sus contactos; cambiar la clave de Groq también la cambia en el puente;
   «buenas noches» pasada la medianoche cuenta lo del día que empieza; config.json se guarda entero aunque escriban
   varios a la vez; el código QR se borra al apretar Enter; el saludo cuenta lo nuevo con frases completas.
+
+## Versión 37 (puente 3, celular 1.3): órdenes del celular a la laptop y la voz de ElevenLabs en el celular
+
+- **Órdenes**: en el celular, «en la laptop, pon música», «dile a la laptop que abra Word», «abre Word en la laptop»,
+  «¿está prendida mi laptop?». La orden queda unos minutos en la memoria rápida del puente (CacheService); Rojo en
+  la laptop la revisa cada 10 segundos, la cumple como si se la dijeras y la respuesta vuelve al celular.
+- **Voz**: el puente le presta al celular tu voz de ElevenLabs (la clave queda en el puente, nunca en el celular). En
+  Ajustes del celular se elige Chris, Will, Liam o George. Gasta tus créditos de ElevenLabs.
+- Hay que actualizar el puente una vez: opción 15 (copia el código nuevo y guía la «Nueva versión»).

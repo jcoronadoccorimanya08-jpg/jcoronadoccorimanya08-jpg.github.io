@@ -600,6 +600,7 @@ class PuenteFalso:
 
     def __init__(self, clave="k" * 43):
         self.eventos, self.hecho, self.siguiente, self.clave, self.contactos = [], [], 1, clave, {}
+        self.ordenes = []
 
     def agregar(self, titulo, inicio, todo_el_dia=False, id_=None):
         ev = {"id": id_ or f"ev{self.siguiente}", "titulo": titulo, "inicio": inicio.isoformat(),
@@ -627,6 +628,11 @@ class PuenteFalso:
                         key=lambda e: datetime.datetime.fromisoformat(e["inicio"]))
         if a == "hola":
             return {"ok": True, "version": 1}
+        if a == "orden_tomar":
+            lista, self.ordenes = self.ordenes, []
+            return {"ok": True, "ordenes": lista}
+        if a == "orden_responder":
+            return {"ok": True}
         if a == "contactos":
             if cuerpo.get("guardar") is not None:
                 self.contactos = dict(cuerpo["guardar"])
@@ -1011,9 +1017,10 @@ def diagnostico_dice_que_falla_y_que_falta():
     sys.modules["sounddevice"].query_devices = lambda kind=None: {"name": "Micrófono (Realtek)"}
     try:
         r = poderes.ejecutar("Rojo, diagnóstico")
-        assert r.startswith("Encontré 1 problema: Puente de Google, tiene la versión 1 y hace falta la 2"), r
+        assert r.startswith("Encontré 1 problema: Puente de Google, tiene la versión 1 y hace falta la "
+                            f"{puente.VERSION_ESPERADA}"), r
         assert "Te falta configurar: Tus apps" in r and "Contactos de WhatsApp" in r, r
-        puente._enviar = lambda url, cuerpo, timeout=30: {"ok": True, "version": 2}
+        puente._enviar = lambda url, cuerpo, timeout=30: {"ok": True, "version": puente.VERSION_ESPERADA}
         r = diagnostico.hablado(diagnostico.revisar())
         assert r.startswith("Lo importante funciona bien. Te falta configurar:"), r
     finally:
@@ -1349,6 +1356,40 @@ def puente_explica_que_corregir():
             assert (esperado in r) if esperado else r == "", (codigo, r)
     finally:
         srv.shutdown()
+
+@prueba
+def ordenes_del_celular_y_voz_para_el_celular():
+    import puente
+    original = puente._enviar
+    falso = PuenteFalso()
+    con_puente(falso)
+    falso.ordenes = [{"id": "o1", "texto": "pon música de Soda Stereo"}]
+    hechas = []
+
+    def hacer(texto):
+        hechas.append(texto)
+        puente.ORDENES["activo"] = False                  # una sola vuelta en la prueba
+        return "Poniendo Soda Stereo."
+    originales = (threading.Thread, puente.time.sleep)
+    threading.Thread = lambda target=None, daemon=None, args=(): types.SimpleNamespace(start=lambda: target(*args))
+    puente.time.sleep = lambda s: None
+    eleven = Path(jarvis.CARPETA) / "clave_elevenlabs.txt"
+    try:
+        puente.ORDENES["activo"] = False
+        puente.escuchar_ordenes(hacer)
+        assert hechas == ["pon música de Soda Stereo"], hechas
+        assert ("orden_responder", {"id": "o1", "respuesta": "Poniendo Soda Stereo."}) in falso.hecho, falso.hecho
+        assert "eleven" not in puente.claves_para_el_celular()
+        eleven.write_text("sk_prueba", encoding="utf-8")
+        claves = puente.claves_para_el_celular()
+        assert claves["eleven"] == "sk_prueba" and claves["voz_eleven"] == puente.VOZ_CELULAR, claves
+        poderes.guardar_config(motor="eleven", voz="bIHbv24MWmeRgasZH58o")
+        assert puente.claves_para_el_celular()["voz_eleven"] == "bIHbv24MWmeRgasZH58o"   # la misma de la laptop
+    finally:
+        puente._enviar = original
+        threading.Thread, puente.time.sleep = originales
+        puente.ORDENES["activo"] = False
+        eleven.unlink(missing_ok=True)
 
 # ---------------------------------------------------------------- correr
 if __name__ == "__main__":

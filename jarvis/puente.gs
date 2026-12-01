@@ -2,13 +2,14 @@
  * Puente de Rojo — se pega en TU cuenta de Google (script.google.com) y se publica como «Aplicación web».
  *
  * Le permite a Rojo (en la laptop y en el celular) usar TU agenda, TU Gmail (solo leer) y hojas de cálculo,
- * y a «Rojo de bolsillo» (celular) hablar con Groq. Nada es público: solo responde a quien tenga la clave
+ * a «Rojo de bolsillo» (celular) hablar con Groq y con la voz de ElevenLabs, y al celular dejarle órdenes a
+ * la laptop (versión 3). Nada es público: solo responde a quien tenga la clave
  * secreta que Rojo genera y guarda en tu laptop y en tu celular. La clave secreta y tu clave de Groq quedan
  * en las «propiedades del script» (en tu cuenta), nunca en este código.
  *
  * Este código no tiene ningún dato tuyo: es el mismo para cualquiera.
  */
-var VERSION_PUENTE = 2;
+var VERSION_PUENTE = 3;
 
 function doGet() {
   return salida_({ ok: true, puente: 'Rojo', version: VERSION_PUENTE });
@@ -30,12 +31,24 @@ function doPost(e) {
     if (!pedido.clave_nueva || String(pedido.clave_nueva).length < 24) return salida_({ ok: false, error: 'Clave muy corta.' });
     props.setProperty('CLAVE', String(pedido.clave_nueva));
     if (pedido.groq) props.setProperty('GROQ', String(pedido.groq));
+    if (pedido.eleven) props.setProperty('ELEVEN', String(pedido.eleven));
+    if (pedido.voz_eleven) props.setProperty('VOZ_ELEVEN', String(pedido.voz_eleven));
     return salida_({ ok: true });
   }
   if (!clave || pedido.clave !== clave) return salida_({ ok: false, error: 'Clave incorrecta.' });
 
   var acciones = {
-    hola: function () { return { version: VERSION_PUENTE, zona: Session.getScriptTimeZone() }; },
+    hola: function () {
+      var p = PropertiesService.getScriptProperties();
+      return { version: VERSION_PUENTE, zona: Session.getScriptTimeZone(), voz: !!p.getProperty('ELEVEN'),
+               voz_eleven: p.getProperty('VOZ_ELEVEN') || '' };
+    },
+    voz: voz_,
+    orden_dejar: ordenDejar_,
+    orden_tomar: ordenTomar_,
+    orden_responder: ordenResponder_,
+    orden_ver: ordenVer_,
+    laptop: laptop_,
     agenda: agenda_,
     crear_evento: crearEvento_,
     buscar_evento: buscarEvento_,
@@ -230,3 +243,84 @@ function contactos_(p) {
   if (p.guardar) props.setProperty('CONTACTOS', JSON.stringify(p.guardar));
   return { contactos: JSON.parse(props.getProperty('CONTACTOS') || '{}') };
 }
+
+// ------------------------------------------------------------------ la voz de ElevenLabs (para el celular)
+function voz_(p) {
+  var props = PropertiesService.getScriptProperties();
+  var llave = props.getProperty('ELEVEN');
+  if (!llave) throw new Error('El puente no tiene tu clave de ElevenLabs.');
+  var id = p.voz || props.getProperty('VOZ_ELEVEN') || 'iP95p4xoKVk53GtNz6dV';
+  var r = UrlFetchApp.fetch('https://api.elevenlabs.io/v1/text-to-speech/' + encodeURIComponent(id) +
+    '?output_format=mp3_22050_32', {
+    method: 'post',
+    contentType: 'application/json',
+    headers: { 'xi-api-key': llave },
+    payload: JSON.stringify({ text: String(p.texto || '').slice(0, 1200), model_id: 'eleven_flash_v2_5' }),
+    muteHttpExceptions: true
+  });
+  var codigo = r.getResponseCode();
+  if (codigo === 401) throw new Error('ElevenLabs no aceptó tu clave.');
+  if (codigo === 429 || codigo === 402) throw new Error('Se acabaron tus créditos de ElevenLabs por ahora.');
+  if (codigo !== 200) throw new Error('ElevenLabs respondió con el error ' + codigo + '.');
+  return { audio: Utilities.base64Encode(r.getContent()), formato: 'mp3' };
+}
+
+// ------------------------------------------------------------------ órdenes del celular a la laptop
+// Viven unos minutos en la memoria rápida del puente (CacheService): nada queda guardado para siempre.
+function cache_() { return CacheService.getScriptCache(); }
+
+function leer_(clave, porDefecto) {
+  try { return JSON.parse(cache_().get(clave) || '') || porDefecto; } catch (err) { return porDefecto; }
+}
+
+function guardar_(clave, valor, segundos) { cache_().put(clave, JSON.stringify(valor), segundos); }
+
+function conCandado_(hacer) {
+  var candado = LockService.getScriptLock();
+  candado.waitLock(10000);
+  try { return hacer(); } finally { candado.releaseLock(); }
+}
+
+function ordenDejar_(p) {
+  if (!p.texto) throw new Error('¿Qué le digo a la laptop?');
+  return conCandado_(function () {
+    var ahora = Date.now();
+    var ordenes = leer_('ORDENES', []).filter(function (o) { return ahora - o.hora < 600000; });
+    var orden = { id: String(ahora) + Math.floor(Math.random() * 1000), texto: String(p.texto).slice(0, 500),
+                  hora: ahora, tomada: false, respuesta: null };
+    ordenes.push(orden);
+    guardar_('ORDENES', ordenes.slice(-10), 600);
+    return { id: orden.id, laptop: leer_('LAPTOP', null) };
+  });
+}
+
+function ordenTomar_(p) {
+  return conCandado_(function () {
+    var ahora = Date.now();
+    guardar_('LAPTOP', { vista: ahora, estado: p.estado || {} }, 21600);
+    var ordenes = leer_('ORDENES', []);
+    var nuevas = ordenes.filter(function (o) { return !o.tomada && ahora - o.hora < 120000; });
+    if (nuevas.length) {
+      nuevas.forEach(function (o) { o.tomada = true; });
+      guardar_('ORDENES', ordenes, 600);
+    }
+    return { ordenes: nuevas.map(function (o) { return { id: o.id, texto: o.texto }; }) };
+  });
+}
+
+function ordenResponder_(p) {
+  return conCandado_(function () {
+    var ordenes = leer_('ORDENES', []);
+    ordenes.forEach(function (o) { if (o.id === p.id) o.respuesta = String(p.respuesta || 'Listo.').slice(0, 1500); });
+    guardar_('ORDENES', ordenes, 600);
+    return {};
+  });
+}
+
+function ordenVer_(p) {
+  var orden = leer_('ORDENES', []).filter(function (o) { return o.id === p.id; })[0];
+  if (!orden) throw new Error('Esa orden ya no está.');
+  return { tomada: orden.tomada, respuesta: orden.respuesta, laptop: leer_('LAPTOP', null) };
+}
+
+function laptop_() { return { laptop: leer_('LAPTOP', null) }; }

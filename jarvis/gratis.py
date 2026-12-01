@@ -180,7 +180,7 @@ def guardar_clave():
     print(f"Conectado. Modelo: {elegido}. Probando...")
     import puente
     if puente.conectado():
-        print(puente.actualizar_groq())
+        print(puente.actualizar_claves())
     try:
         prueba = Gratis("Eres Jarvis. Responde en una frase, en español.", lambda: [], str, str)
         print("Groq dice:", prueba.responder("Salúdame y dime que ya estás conectado."))

@@ -21,7 +21,7 @@ import poderes
 
 CARPETA_CODIGO = poderes.CARPETA / "puente.gs"
 SIN_PUENTE = "Para {} necesito el puente de Google: jarvis punto bat, opción 15."
-VERSION_ESPERADA = 2            # la de puente.gs: si el de tu cuenta es más viejo, Rojo te pide actualizarlo
+VERSION_ESPERADA = 3            # la de puente.gs: si el de tu cuenta es más viejo, Rojo te pide actualizarlo
 SOLO_LEEN = {"hola", "agenda", "buscar_evento", "correos"}      # se pueden repetir sin peligro si Google falla
 _cache = {}
 PENDIENTE = {}          # el cambio que Rojo te preguntó si confirmas (mover o borrar), por 3 minutos
@@ -109,7 +109,7 @@ def conectar(url: str) -> str:
         return "Esa no parece la dirección del puente: debe empezar con https://script.google.com/ y terminar en /exec."
     mismo = datos().get("url") == url and datos().get("clave")
     clave = datos()["clave"] if mismo else secrets.token_urlsafe(32)   # el mismo puente: tu celular sigue conectado
-    cuerpo = {"accion": "configurar", "clave_nueva": clave, "groq": gratis.leer_clave() or ""}
+    cuerpo = {"accion": "configurar", "clave_nueva": clave, **claves_para_el_celular()}
     if mismo:
         cuerpo["clave"] = clave
     problema = probar(url)
@@ -133,18 +133,68 @@ def conectar(url: str) -> str:
     return "¡Listo! El puente de Google está conectado: agenda al instante, Gmail y tu celular."
 
 
-def actualizar_groq() -> str:
-    """Si cambias tu clave de Groq (opción 11), el puente también la cambia (para el celular)."""
+VOZ_CELULAR = "iP95p4xoKVk53GtNz6dV"      # Chris, de ElevenLabs, si en la laptop no usas una de ElevenLabs
+
+
+def claves_para_el_celular() -> dict:
+    """Tus claves de Groq y ElevenLabs (y tu voz) para que el puente se las preste al celular sin dárselas."""
     import gratis
+    claves = {"groq": gratis.leer_clave() or ""}
+    archivo = poderes.CARPETA / "clave_elevenlabs.txt"
+    if archivo.exists() and archivo.read_text(encoding="utf-8").strip():
+        claves["eleven"] = archivo.read_text(encoding="utf-8").strip()
+        c = poderes.config()
+        claves["voz_eleven"] = c.get("voz") if c.get("motor") == "eleven" and c.get("voz") else VOZ_CELULAR
+    return claves
+
+
+def actualizar_claves() -> str:
+    """Si cambias tu clave de Groq (opción 11) o de ElevenLabs (opción 5), el puente también la cambia."""
     if not conectado():
         return ""
     d = datos()
     try:
         r = _enviar(d["url"], {"accion": "configurar", "clave": d["clave"], "clave_nueva": d["clave"],
-                               "groq": gratis.leer_clave() or ""})
+                               **claves_para_el_celular()})
     except Exception as e:
         return f"No pude pasarle la clave nueva al puente: {str(e)[:80]}"
     return "Tu celular también usa la clave nueva." if r.get("ok") else f"El puente respondió: {r.get('error')}"
+
+
+actualizar_groq = actualizar_claves
+
+
+# ---------------------------------------------------------------- órdenes desde el celular
+ORDENES = {"activo": False}
+
+
+def escuchar_ordenes(hacer, cada=10):
+    """Cada 10 segundos le pregunta al puente si el celular dejó una orden («en la laptop, pon música»).
+    hacer(texto) la cumple y devuelve lo que Rojo responde; la respuesta vuelve al celular."""
+    import threading
+
+    def vuelta():
+        aviso_dado = False
+        while ORDENES["activo"]:
+            try:
+                if conectado():
+                    estado = {"version": poderes.CARPETA.joinpath("VERSION").read_text(encoding="utf-8").strip()}
+                    for orden in llamar("orden_tomar", estado=estado).get("ordenes", []):
+                        print(f"\n📱 Orden del celular: {orden['texto']}")
+                        try:
+                            respuesta = hacer(orden["texto"])
+                        except Exception as e:
+                            respuesta = f"No pude hacerlo: {str(e)[:100]}"
+                        llamar("orden_responder", id=orden["id"], respuesta=respuesta or "Listo.")
+                    aviso_dado = False
+            except Exception as e:
+                if not aviso_dado and "No conozco" not in str(e):      # «No conozco»: el puente es de antes
+                    print(f"   (No pude revisar las órdenes del celular: {str(e)[:80]})")
+                aviso_dado = True
+            time.sleep(cada if not aviso_dado else 60)
+    if not ORDENES["activo"]:
+        ORDENES["activo"] = True
+        threading.Thread(target=vuelta, daemon=True).start()
 
 
 def sincronizar_contactos() -> dict:
@@ -166,6 +216,7 @@ def sincronizar_de_fondo():
 
     def hacer():
         try:
+            actualizar_claves()                      # por si cambiaste una clave o el puente es nuevo
             sincronizar_contactos()
         except Exception as e:
             print(f"   (No pude juntar los contactos con el celular: {str(e)[:80]})")

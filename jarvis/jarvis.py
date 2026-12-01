@@ -777,7 +777,10 @@ def guardar_clave():
     if clave:
         ARCHIVO_CLAVE.write_text(clave, encoding="utf-8")
         print("Guardada. Probando la voz...")
-        Voz().decir("Hola. Soy Jarvis, y ahora sueno mucho más humano.")
+        Voz().decir("Hola. Soy Rojo, y ahora sueno mucho más humano.")
+        import puente
+        if puente.conectado():
+            print(puente.actualizar_claves().replace("la clave nueva", "esta voz"))
     elif ARCHIVO_CLAVE.exists():
         ARCHIVO_CLAVE.unlink()
         print("Clave borrada. Jarvis vuelve a la voz local.")
@@ -947,6 +950,18 @@ def conectar_puente():
     import subprocess
     import puente
     codigo = puente.CARPETA_CODIGO
+    if puente.conectado():
+        try:
+            version = int(puente.llamar("hola").get("version") or 0)
+        except Exception as e:
+            version = None
+            print(f"Tu puente está guardado, pero no responde: {str(e)[:100]}\n")
+        if version is not None and version >= puente.VERSION_ESPERADA:
+            print(f"Tu puente de Google ya está conectado y al día (versión {version}).")
+            print(puente.actualizar_claves())
+            return
+        if version is not None:
+            return _actualizar_puente(version)
     print("Si YA implementaste el puente, pega aquí su URL (termina en /exec).")
     url = input("Si todavía no, solo aprieta Enter y te abro script.google.com: ").strip()
     if url:
@@ -966,6 +981,34 @@ def conectar_puente():
     print("     Configuración avanzada > Ir a Puente de Rojo > Permitir. (Es tu propio programa, en tu cuenta.)")
     print("  5. Copia la «URL de la aplicación web» (termina en /exec).\n")
     _probar_puente(input("Pega aquí la URL: ").strip())
+
+
+def _actualizar_puente(version):
+    """El puente ya está conectado pero es de antes: se pega el código nuevo en EL MISMO proyecto."""
+    import subprocess
+    import puente
+    if os.name == "nt":
+        subprocess.run(["powershell", "-NoProfile", "-Command",
+                        f"Get-Content -Raw -Encoding UTF8 '{puente.CARPETA_CODIGO}' | Set-Clipboard"], capture_output=True)
+        poderes.abrir_url("https://script.google.com/home")
+    print(f"Tu puente tiene la versión {version} y hace falta la {puente.VERSION_ESPERADA}. Ya copié el código nuevo.\n")
+    print("  1. En script.google.com abre TU proyecto del puente (el que ya funciona; no hagas uno nuevo).")
+    print("  2. Clic en Código.gs: Ctrl + A, Supr, Ctrl + V. La línea 1 debe empezar con /** . Guarda: Ctrl + S.")
+    print("  3. Implementar > Administrar implementaciones > lápiz > Versión: Nueva versión > Implementar.")
+    print("     Si Google pide permisos: Autorizar acceso > tu cuenta > Configuración avanzada > Ir a Puente de Rojo")
+    print("     > Seleccionar todo > Permitir. La dirección NO cambia: tu celular sigue conectado.\n")
+    for _ in range(5):
+        if input("Cuando termines, aprieta Enter (o escribe «salir»): ").strip().lower() == "salir":
+            return
+        try:
+            nueva = int(puente.llamar("hola").get("version") or 0)
+        except Exception as e:
+            print(f"El puente no responde: {str(e)[:100]}")
+            continue
+        if nueva >= puente.VERSION_ESPERADA:
+            print(f"¡Listo! Tu puente ya tiene la versión {nueva}. {puente.actualizar_claves()}")
+            return
+        print(f"Todavía responde la versión {nueva}: revisa que hiciste «Nueva versión» al implementar.")
 
 
 def _probar_puente(url):
@@ -1185,6 +1228,14 @@ def main():
     import puente
     if puente.conectado():
         puente.sincronizar_de_fondo()                # tus contactos, iguales en la laptop y el celular
+
+    def orden_del_celular(texto):                    # «en la laptop, pon música» dicho en el celular
+        with candado:
+            cambiar(estado="pensando", tu=f"📱 {texto}", jarvis="")
+            respuesta = cerebro.responder(texto)
+            cambiar(estado="esperando", jarvis=respuesta)
+        return respuesta
+    puente.escuchar_ordenes(orden_del_celular)
     oido = Oido()
     activacion = None if modo.voz else Activacion(oido)
     import numpy as np
