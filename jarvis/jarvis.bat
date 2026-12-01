@@ -19,13 +19,13 @@ pip install -q --no-deps openwakeword >nul 2>nul
 echo.
 echo  1. Escribirle (probar el cerebro)
 echo  2. Hablarle con Enter
-echo  3. Modo Jarvis: di "Hey Jarvis"
-echo  4. Modo Jarvis con pantalla (recomendado)
+echo  3. Hablarle diciendo "Rojo" (sin pantalla)
+echo  4. Rojo con pantalla (recomendado)
 echo  5. Poner o quitar la clave de ElevenLabs
-echo  6. Elegir la voz de Jarvis
-echo  7. Conectar Google Calendar
-echo  8. Crear el icono de Jarvis en el escritorio
-echo  9. Tu nombre, tu ciudad y encender Jarvis con la laptop
+echo  6. Elegir la voz de Rojo
+echo  7. Conectar Google Calendar por direccion iCal (mejor: la 15)
+echo  8. Crear el icono de Rojo en el escritorio
+echo  9. Tu nombre, tu ciudad y encender Rojo con la laptop
 echo 10. Conectar Claude (cerebro de pago, el mas inteligente)
 echo 11. Conectar Groq (cerebro inteligente GRATIS)
 echo 12. Probar y calibrar el microfono

@@ -24,6 +24,8 @@ from pathlib import Path
 import poderes
 
 NOVEDADES = {
+    33: ("Mi menú de jarvis.bat ya dice Rojo: la opción 4 es Rojo con pantalla, la 15 el puente de Google, la 16 "
+         "tu celular y la 17 el diagnóstico."),
     32: ("Ahora me reviso solo: dime «diagnóstico» y te digo si algo falla o falta configurar, y «copia el informe» "
          "si quieres mandar una falla. Tus recordatorios también te suenan en el celular, entiendo horas como «a las "
          "ocho y media», te leo solo los correos importantes si me lo pides, y mi pantalla muestra tu día."),
