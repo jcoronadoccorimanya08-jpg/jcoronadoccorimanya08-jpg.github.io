@@ -102,6 +102,8 @@
   #hoy-lista li { display: flex; gap: 12px; }
   #hoy-lista .h { color: var(--color); min-width: 4.6em; font-variant-numeric: tabular-nums; }
   .vacio { color: var(--suave); }
+  #hoy-lista .subtitulo { margin-top: 8px; font-size: 11px; letter-spacing: .15em; text-transform: uppercase;
+                          color: var(--suave); }
   .tarjeta p + p, .tarjeta ol { margin-top: 8px; }
   .tarjeta ol { padding-left: 20px; }
   .oculto { display: none !important; }
@@ -168,6 +170,9 @@
   <details class="ancho" id="ajustes">
     <summary>Ajustes</summary>
     <div class="ajuste"><label>Voz <select id="voz" aria-label="Voz de Rojo"></select></label></div>
+    <div class="ajuste"><label for="velocidad">Velocidad de la voz</label>
+      <input type="range" id="velocidad" min="0.8" max="1.5" step="0.05" aria-label="Velocidad de la voz"
+             style="flex:1;min-width:160px;accent-color:var(--color)"></div>
     <div class="ajuste"><label><input type="checkbox" id="hablar-en-voz-alta"> Responder en voz alta</label></div>
     <div class="ajuste"><label><input type="checkbox" id="seguir"> Seguir escuchando después de responder</label></div>
     <div class="ajuste">

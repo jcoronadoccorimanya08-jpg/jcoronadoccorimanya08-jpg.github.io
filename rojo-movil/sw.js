@@ -1,6 +1,6 @@
 // Rojo de bolsillo: guarda la app para que abra al instante y sin internet (solo la app; nunca tus datos).
 // Solo toca sus propias memorias («rojo-movil-…»); las de tus otras apps no se tocan.
-const CACHE = "rojo-movil-v1";
+const CACHE = "rojo-movil-v2";
 const ARCHIVOS = ["./", "./index.html", "./app.js", "./manifest.webmanifest", "./icono-192.png", "./icono-512.png"];
 
 self.addEventListener("install", (e) => {

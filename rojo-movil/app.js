@@ -8,7 +8,9 @@
  * ningún dato personal. Otras conexiones: Open-Meteo y la estación del aeropuerto (clima) y el dictado de Chrome.
  */
 
-const VERSION = "1.0";
+const VERSION = "1.1";
+const PUENTE_ESPERADO = 2;          // la versión de puente.gs que esta app necesita
+const SOLO_LEEN = new Set(["hola", "agenda", "buscar_evento", "correos", "groq"]);
 const PREFIJO = "rojo-movil.";
 const RAIZ = new URL("../", location.href);
 const MODELOS = ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "llama-3.1-8b-instant"];
@@ -32,6 +34,9 @@ const QUE_PUEDO = "En el celular puedo leerte tu agenda y agendar, mover o borra
   "antes), ponerte recordatorios que te suenan en el celular, leerte tus correos de Gmail, decirte el clima y la " +
   "hora, dejarte mensajes de WhatsApp listos, ponerte música, abrir tus apps, buscar en internet, armar tablas en " +
   "Google Sheets y conversar. Tus apuntes en PDF, Word, Excel y el control de la laptop los maneja Rojo en la laptop.";
+
+const NOVEDADES = "En la versión 1.1 elijo la velocidad de mi voz en Ajustes, te leo solo los correos importantes " +
+  "si me lo pides, en la noche te muestro también lo de mañana, y si Google falla un momento, vuelvo a intentar.";
 
 // ------------------------------------------------------------------ guardado (solo «rojo-movil.»)
 const almacen = {
@@ -90,7 +95,7 @@ function sumarDias(d, n) {
   return x;
 }
 function horaHablada(h, m) {
-  const parte = h < 12 ? "de la mañana" : h < 19 ? "de la tarde" : "de la noche";
+  const parte = h === 0 ? "de la noche" : h < 12 ? "de la mañana" : h === 12 ? "del mediodía" : h < 19 ? "de la tarde" : "de la noche";
   return `${h % 12 || 12}${m ? ":" + dosDigitos(m) : ""} ${parte}`;
 }
 function horaActual(d = new Date()) {
@@ -106,18 +111,24 @@ class SinPuente extends Error {}
 async function puente(accion, campos = {}) {
   const c = conexion();
   if (!c) throw new SinPuente("Sin puente");
-  let respuesta;
-  try {
-    respuesta = await fetch(c.u, { method: "POST", body: JSON.stringify({ accion, clave: c.k, ...campos }),
-      signal: AbortSignal.timeout(45000) });
-  } catch {
-    throw new Error("No pude hablar con tu cuenta de Google. Revisa tu internet.");
-  }
+  const reintentar = SOLO_LEEN.has(accion) || (accion === "contactos" && !campos.guardar);
   let datos;
-  try {
-    datos = await respuesta.json();
-  } catch {
-    throw new Error("Tu puente de Google no respondió bien. En la laptop, revisa que esté implementado como aplicación web.");
+  for (let intento = 0; ; intento++) {
+    try {
+      const respuesta = await fetch(c.u, { method: "POST", body: JSON.stringify({ accion, clave: c.k, ...campos }),
+        signal: AbortSignal.timeout(45000) });
+      try {
+        datos = await respuesta.json();
+      } catch {
+        throw new Error("Tu puente de Google no respondió bien. En la laptop, revisa que esté implementado como aplicación web.");
+      }
+      break;
+    } catch (e) {
+      if (!reintentar || intento >= 1) {
+        throw e.message && e.message.startsWith("Tu puente") ? e : new Error("No pude hablar con tu cuenta de Google. Revisa tu internet.");
+      }
+      await new Promise((listo) => setTimeout(listo, 1500));      // Google falló un momento: otra vez
+    }
   }
   if (!datos.ok) {
     if (datos.error === "Clave incorrecta.") {
@@ -247,7 +258,7 @@ async function hablar(texto) {
       const u = new SpeechSynthesisUtterance(frase);
       u.lang = voz ? voz.lang : "es-US";
       if (voz) u.voice = voz;
-      u.rate = 1.05;
+      u.rate = Number(almacen.leer("velocidad", 1.05)) || 1.05;
       const fin = setTimeout(listo, 3000 + frase.length * 110);       // por si el celular no avisa que terminó
       u.onend = u.onerror = () => { clearTimeout(fin); listo(); };
       speechSynthesis.speak(u);
@@ -328,6 +339,7 @@ async function atajo(t, texto) {
     return `Hoy es ${DIAS[ahora.getDay()]} ${ahora.getDate()} de ${MESES[ahora.getMonth()]} de ${ahora.getFullYear()}.`;
   }
   if (/\bque (puedes|sabes) hacer\b|\bpara que sirves\b|\bque cosas haces\b/.test(t)) return QUE_PUEDO;
+  if (/\b(que hay de nuevo|novedades|que aprendiste)\b/.test(t)) return NOVEDADES;
 
   const nombreSolo = t.replace(/\brojo\b/g, " ").trim();
   const hora = ahora.getHours();
@@ -628,17 +640,21 @@ async function correosDe(t) {
   if (/\b(resume|resumeme|resumen|resumir)\b/.test(t)) return resumirCorreos();
   let m = t.match(/\b(lee(me)?|que dice|abre)\s+(el\s+)?(ultimo\s+)?(correo|mail|email)\b(\s+(de|del|sobre)\s+(la\s+|el\s+)?(.+))?$/);
   if (m) return leerCorreo(m[9] || "");
-  if (/\b(tengo|nuevos?|revisa|lee|leeme|sin leer|llego|llegaron|hay|algun|mis)\b/.test(t)) {
+  if (/\b(tengo|nuevos?|revisa|lee|leeme|sin leer|llego|llegaron|hay|algun|mis|importantes?)\b/.test(t)) {
+    if (/\bimportantes?\b/.test(t)) return correos(IMPORTANTES);
     m = t.match(/\b(correos?|mails?|emails?)\s+(de|del|sobre)\s+(la\s+|el\s+)?(.+)$/);
     return correos(m ? `${m[4]} newer_than:14d` : "");
   }
   return null;
 }
+const IMPORTANTES = "is:unread is:important in:inbox";
 async function correos(buscar = "", detalle = false) {
   const lista = (await puente("correos", { buscar: buscar || "is:unread in:inbox", max: 5 })).correos || [];
+  if (!lista.length && buscar === IMPORTANTES) return "No tienes correos importantes sin leer.";
   if (!lista.length) return buscar ? "No encontré correos con eso." : "No tienes correos sin leer.";
   const partes = lista.map((c, i) => `${i + 1}, de ${quien(c.de)}: ${c.asunto}` + (detalle ? ` (${String(c.resumen || "").slice(0, 200)})` : ""));
-  const cabeza = buscar ? `Encontré ${lista.length}` : `Tienes ${lista.length} correo${lista.length === 1 ? "" : "s"} sin leer`;
+  const cabeza = buscar === IMPORTANTES ? `Tienes ${lista.length} importante${lista.length === 1 ? "" : "s"} sin leer`
+    : buscar ? `Encontré ${lista.length}` : `Tienes ${lista.length} correo${lista.length === 1 ? "" : "s"} sin leer`;
   return `${cabeza}. ${partes.join(". ")}.`;
 }
 async function leerCorreo(buscar = "") {
@@ -1060,24 +1076,49 @@ async function actualizarHoy() {
   $("conexion").textContent = conectado ? `${asistente()} · conectado` : `${asistente()} de bolsillo`;
   if (!conectado) return;
   const ahora = new Date();
+  const noche = ahora.getHours() >= 19;                   // en la noche, también lo de mañana
   $("hoy-titulo").textContent = `Hoy, ${DIAS[ahora.getDay()]} ${ahora.getDate()}`;
   const lista = $("hoy-lista");
+  const fila = (ev) => {
+    const li = document.createElement("li");
+    const h = document.createElement("span");
+    h.className = "h";
+    const i = new Date(ev.inicio);
+    h.textContent = ev.todo_el_dia ? "Todo el día" : `${dosDigitos(i.getHours())}:${dosDigitos(i.getMinutes())}`;
+    const titulo = document.createElement("span");
+    titulo.textContent = ev.titulo;
+    li.append(h, titulo);
+    return li;
+  };
+  const nota = (texto, clase = "vacio") => Object.assign(document.createElement("li"), { className: clase, textContent: texto });
   try {
-    const evs = await eventos(hoyLocal(), 1);
-    lista.replaceChildren(...(evs.length ? evs.map((ev) => {
-      const li = document.createElement("li");
-      const h = document.createElement("span");
-      h.className = "h";
-      const i = new Date(ev.inicio);
-      h.textContent = ev.todo_el_dia ? "Todo el día" : `${dosDigitos(i.getHours())}:${dosDigitos(i.getMinutes())}`;
-      const titulo = document.createElement("span");
-      titulo.textContent = ev.titulo;
-      li.append(h, titulo);
-      return li;
-    }) : [Object.assign(document.createElement("li"), { className: "vacio", textContent: "Nada en tu agenda. Día libre." })]));
+    const evs = await eventos(hoyLocal(), noche ? 2 : 1);
+    const manana = sumarDias(hoyLocal(), 1);
+    const deHoy = evs.filter((ev) => fechaDe(ev) < manana);
+    const filas = deHoy.length ? deHoy.map(fila) : [nota("Nada en tu agenda. Día libre.")];
+    if (noche) {
+      const deManana = evs.filter((ev) => fechaDe(ev) >= manana);
+      filas.push(nota(`Mañana, ${DIAS[manana.getDay()]} ${manana.getDate()}`, "subtitulo"),
+        ...(deManana.length ? deManana.map(fila) : [nota("Nada todavía.")]));
+    }
+    lista.replaceChildren(...filas);
   } catch (e) {
-    lista.replaceChildren(Object.assign(document.createElement("li"), { className: "vacio", textContent: e.message }));
+    lista.replaceChildren(nota(e.message));
   }
+  revisarPuente();
+}
+
+/** Una vez al día: si el puente de tu cuenta es más viejo que esta app, te avisa cómo actualizarlo. */
+async function revisarPuente() {
+  const hoy = isoDia(new Date());
+  if (almacen.leer("puente-revisado", "") === hoy) return;
+  try {
+    const v = Number((await puente("hola")).version) || 0;
+    almacen.guardar("puente-revisado", hoy);
+    if (v < PUENTE_ESPERADO) {
+      aviso(`Tu puente de Google es viejo (versión ${v}). En la laptop: jarvis.bat, opción 15, y luego aquí todo sigue igual.`, 12000);
+    }
+  } catch { /* sin internet: mañana se revisa */ }
 }
 
 /** El enlace del código QR (…/rojo-movil/#c=…): conecta y borra la clave de la dirección. */
@@ -1155,6 +1196,12 @@ function iniciar() {
   const seguir = $("seguir");
   seguir.checked = almacen.leer("seguir", true);
   seguir.addEventListener("change", () => almacen.guardar("seguir", seguir.checked));
+  const velocidad = $("velocidad");
+  velocidad.value = String(almacen.leer("velocidad", 1.05));
+  velocidad.addEventListener("change", () => {
+    almacen.guardar("velocidad", Number(velocidad.value));
+    hablar("Así de rápido hablo ahora.");
+  });
   $("voz").addEventListener("change", (e) => {
     almacen.guardar("voz", e.target.value);
     hablar("Así sueno ahora.");
