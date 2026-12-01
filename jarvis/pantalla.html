@@ -94,6 +94,11 @@
   .app.no::before { content: "○ "; }
   .conectar { display: inline-block; margin-top: 10px; padding: 8px 14px; border-radius: 999px; font-size: 13px;
               color: var(--color); border: 1px solid var(--color); background: transparent; }
+  .hoy { width: 100%; max-width: 760px; list-style: none; padding: 0; margin-top: 8px; display: grid; gap: 6px; }
+  .hoy li { background: var(--panel); border: 1px solid var(--borde); border-radius: 10px; padding: 8px 14px;
+            display: flex; gap: 14px; font-size: 15px; }
+  .hoy .h { color: var(--color); min-width: 5.5em; font-variant-numeric: tabular-nums; }
+  .hoy .vacio { color: var(--suave); }
   #ayuda-apps { width: 100%; max-width: 760px; font-size: 12px; color: var(--suave); margin-top: 8px; line-height: 1.5; display: none; }
 </style>
 </head>
@@ -121,6 +126,9 @@
     <button type="submit">Enviar</button>
   </form>
 
+  <div class="titulo" id="hoy-titulo" style="display:none">Hoy</div>
+  <ul class="hoy" id="hoy"></ul>
+
   <div class="titulo">Pruébame con un toque</div>
   <div class="pruebas" id="pruebas">
     <button>¿Qué hora es?</button>
@@ -136,6 +144,9 @@
     <button>Abre Focus Flow</button>
     <button>Recuérdame en 1 minuto tomar agua</button>
     <button>Cuéntame un dato curioso de medicina</button>
+    <button>¿Qué hay de nuevo?</button>
+    <button>Diagnóstico</button>
+    <button>Copia el informe</button>
   </div>
 
   <div class="titulo">Tus apps en esta laptop</div>
@@ -182,6 +193,23 @@
         $("ayuda-apps").style.display = e.apps.some((a) => a.hora) ? "none" : "block";
       }
       $("info").textContent = [e.modo, e.cerebro, e.voz].filter(Boolean).join(" · ") || "cargando";
+      if (Array.isArray(e.hoy)) {
+        const clave = JSON.stringify(e.hoy);
+        if ($("hoy").dataset.clave !== clave) {
+          $("hoy").dataset.clave = clave;
+          $("hoy").replaceChildren(...(e.hoy.length ? e.hoy.map((ev) => {
+            const li = document.createElement("li");
+            const h = document.createElement("span");
+            h.className = "h";
+            h.textContent = ev.hora;
+            const t = document.createElement("span");
+            t.textContent = ev.titulo;
+            li.append(h, t);
+            return li;
+          }) : [Object.assign(document.createElement("li"), { className: "vacio", textContent: "Nada en tu agenda hoy. Día libre." })]));
+        }
+        $("hoy-titulo").style.display = "block";
+      }
       $("desconectado").style.display = "none";
     } catch {
       document.body.dataset.estado = "apagado";

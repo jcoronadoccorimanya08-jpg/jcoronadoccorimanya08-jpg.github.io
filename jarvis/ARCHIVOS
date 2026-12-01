@@ -5,6 +5,7 @@ apps.py
 archivos.py
 celular.py
 crear_icono.bat
+diagnostico.py
 estudio.py
 gratis.py
 iniciar_jarvis.bat

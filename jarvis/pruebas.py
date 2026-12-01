@@ -990,6 +990,157 @@ def celular_se_conecta_con_un_codigo_que_se_borra_solo():
         puente.PENDIENTE.clear()
 
 
+# ---------------------------------------------------------------- diagnóstico, novedades y recordatorios
+@prueba
+def diagnostico_dice_que_falla_y_que_falta():
+    import diagnostico
+    import puente
+    original = puente._enviar
+    falso = PuenteFalso()
+    con_puente(falso)
+    (Path(gratis.CARPETA) / "clave_groq.txt").write_text("gsk_prueba", encoding="utf-8")
+    originales = (diagnostico.urllib.request.urlopen, gratis.pedir, getattr(sys.modules["sounddevice"], "query_devices", None))
+    diagnostico.urllib.request.urlopen = lambda *a, **k: types.SimpleNamespace()
+    gratis.pedir = lambda ruta, cuerpo=None, clave=None: {"data": []}
+    sys.modules["sounddevice"].query_devices = lambda kind=None: {"name": "Micrófono (Realtek)"}
+    try:
+        r = poderes.ejecutar("Rojo, diagnóstico")
+        assert r.startswith("Encontré 1 problema: Puente de Google, tiene la versión 1 y hace falta la 2"), r
+        assert "Te falta configurar: Tus apps" in r and "Contactos de WhatsApp" in r, r
+        puente._enviar = lambda url, cuerpo, timeout=30: {"ok": True, "version": 2}
+        r = diagnostico.hablado(diagnostico.revisar())
+        assert r.startswith("Lo importante funciona bien. Te falta configurar:"), r
+    finally:
+        puente._enviar = original
+        diagnostico.urllib.request.urlopen, gratis.pedir, sys.modules["sounddevice"].query_devices = originales
+
+
+@prueba
+def informe_sin_claves_ni_datos():
+    import diagnostico
+    import puente
+    limpiar_config()
+    poderes.guardar_config(puente={"url": "https://script.google.com/macros/s/AKfycbxSECRETO123/exec", "clave": "c" * 43})
+    sucio = ("gsk_ABCDEF123456 sk-ant-api03-xyzxyzxyz https://script.google.com/macros/s/AKfycbxSECRETO123/exec "
+             + "c" * 43 + " persona@gmail.com +591 7123 4567 71234567 a las 20:15 del 30/11/2026")
+    limpio = diagnostico.tachar(sucio)
+    for secreto in ("ABCDEF123456", "xyzxyz", "AKfycbxSECRETO123", "c" * 43, "persona@", "7123 4567", "71234567"):
+        assert secreto not in limpio, (secreto, limpio)
+    assert "20:15 del 30/11/2026" in limpio, limpio
+    carpeta = Path(tempfile.mkdtemp(prefix="rojo-docs-"))
+    original_docs, original_revisar = poderes.documentos, diagnostico.revisar
+    poderes.documentos = lambda: carpeta
+    diagnostico.revisar = lambda: [{"nombre": "Internet", "ok": True, "detalle": "conectado"}]
+    (Path(jarvis.CARPETA) / "rojo.log").write_text("Tú: guarda el número de mi mamá: 71234567\n", encoding="utf-8")
+    try:
+        r = poderes.ejecutar("Copia el informe")
+        assert "Documentos, carpeta Rojo" in r, r
+        texto = (carpeta / "Rojo" / "Informe de Rojo.txt").read_text(encoding="utf-8")
+        assert "✅ Internet: conectado" in texto and "71234567" not in texto and "Informe de Rojo · versión" in texto
+    finally:
+        poderes.documentos, diagnostico.revisar = original_docs, original_revisar
+        (Path(jarvis.CARPETA) / "rojo.log").unlink(missing_ok=True)
+        shutil.rmtree(carpeta, ignore_errors=True)
+
+
+@prueba
+def novedades_una_vez_despues_de_actualizar():
+    import diagnostico
+    limpiar_config()
+    v = diagnostico.version()
+    assert v in diagnostico.NOVEDADES, f"Falta contar qué hay de nuevo en la versión {v} (diagnostico.NOVEDADES)"
+    r = diagnostico.para_el_saludo()
+    assert r.startswith(f"Me actualicé a la versión {v}.") and r.endswith("dime: ¿qué hay de nuevo?"), r
+    assert diagnostico.para_el_saludo() == ""
+    assert poderes.ejecutar("¿Qué hay de nuevo?").startswith(f"En la versión {v}:")
+
+
+@prueba
+def recordatorios_a_una_hora_y_tambien_en_el_celular():
+    import puente
+    original = puente._enviar
+    falso = PuenteFalso()
+    con_puente(falso)
+    originales = (threading.Timer, threading.Thread)
+    temporizadores = []
+    threading.Timer = lambda segundos, f: types.SimpleNamespace(start=lambda: temporizadores.append(segundos))
+    threading.Thread = lambda target=None, daemon=None, args=(): types.SimpleNamespace(start=lambda: target(*args))
+    try:
+        assert puente._leer_frase("a las ocho menos cuarto")[2] == ["07:45", "19:45"]
+        assert puente._leer_frase("a las doce de la noche")[2] == ["00:00"]
+        assert puente._leer_frase("al mediodia")[2] == ["12:00"]
+        manana = datetime.date.today() + datetime.timedelta(days=1)
+        r = poderes.ejecutar("Rojo, recuérdame mañana a las ocho y media de la noche estudiar anatomía")
+        assert r == "Listo. Te recuerdo estudiar anatomía mañana a las 8:30 de la noche. También te suena en el celular.", r
+        accion, datos = falso.hecho[-1]
+        assert accion == "crear_evento" and datos["titulo"] == "⏰ estudiar anatomía" and datos["aviso"] == 0, falso.hecho[-1]
+        assert datos["inicio"].startswith(f"{manana.isoformat()}T20:30"), datos
+        esperado = (datetime.datetime.combine(manana, datetime.time(20, 30)) - datetime.datetime.now()).total_seconds()
+        assert abs(temporizadores[-1] - esperado) < 5, (temporizadores, esperado)
+        assert poderes.ejecutar("Recuérdame en 20 minutos llamar a mi mamá") == \
+            "Listo. En 20 minutos te recuerdo llamar a mi mamá. También te suena en el celular."
+        assert falso.hecho[-1][1]["titulo"] == "⏰ llamar a mi mamá"
+        # los recordatorios no se anuncian 30 y 10 minutos antes como si fueran eventos; tu día va a la pantalla
+        ahora = datetime.datetime.now().astimezone()
+        falso.eventos.clear()
+        falso.agregar("⏰ tomar agua", ahora + datetime.timedelta(minutes=8))
+        falso.agregar("Práctico", ahora + datetime.timedelta(minutes=9))
+        puente._cache.clear()
+        dichos, dias = [], []
+        poderes.AVISAR, poderes.AL_LEER_AGENDA = dichos.append, dias.append
+        import time as reloj
+        original_sleep = reloj.sleep
+
+        def dormir(_):
+            raise KeyboardInterrupt
+        reloj.sleep = dormir
+        try:
+            poderes.vigilar_agenda()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            reloj.sleep = original_sleep
+            poderes.AL_LEER_AGENDA = lambda eventos: None
+        assert len(dichos) == 1 and "Práctico" in dichos[0], dichos
+        assert [e[2] for e in dias[0]] == ["⏰ tomar agua", "Práctico"], dias
+        assert poderes.hora_hablada("12:00") == "12 del mediodía" and poderes.hora_hablada("00:30") == "12:30 de la noche"
+    finally:
+        puente._enviar = original
+        threading.Timer, threading.Thread = originales
+
+
+@prueba
+def puente_reintenta_solo_lo_que_lee_y_correos_importantes():
+    import puente
+    original = puente._enviar
+    falso = PuenteFalso()
+    con_puente(falso)
+    fallas = {"quedan": 1}
+
+    def a_veces(url, cuerpo, timeout=30):
+        if fallas["quedan"]:
+            fallas["quedan"] -= 1
+            raise OSError("se cortó")
+        return falso(url, cuerpo, timeout)
+    puente._enviar = a_veces
+    original_sleep = puente.time.sleep
+    puente.time.sleep = lambda s: None
+    try:
+        assert puente.llamar("agenda", desde=datetime.datetime.now().astimezone().isoformat(), dias=1)["ok"]
+        fallas["quedan"] = 1
+        try:
+            puente.llamar("borrar_evento", id="x", en="y")
+            assert False, "no debía reintentar un borrado"
+        except OSError:
+            pass
+        r = poderes.ejecutar("¿Tengo correos importantes?")
+        assert r.startswith("Tienes 2 importantes sin leer. 1, de UNITEPC"), r
+        assert falso.hecho[-1][1]["buscar"] == "is:unread is:important in:inbox"
+    finally:
+        puente._enviar = original
+        puente.time.sleep = original_sleep
+
+
 # ---------------------------------------------------------------- correr
 if __name__ == "__main__":
     import io

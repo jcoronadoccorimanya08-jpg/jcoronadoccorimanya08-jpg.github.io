@@ -21,6 +21,8 @@ import poderes
 
 CARPETA_CODIGO = poderes.CARPETA / "puente.gs"
 SIN_PUENTE = "Para {} necesito el puente de Google: jarvis punto bat, opción 15."
+VERSION_ESPERADA = 2            # la de puente.gs: si el de tu cuenta es más viejo, Rojo te pide actualizarlo
+SOLO_LEEN = {"hola", "agenda", "buscar_evento", "correos"}      # se pueden repetir sin peligro si Google falla
 _cache = {}
 PENDIENTE = {}          # el cambio que Rojo te preguntó si confirmas (mover o borrar), por 3 minutos
 ELIGIENDO = {}          # cuando encontró varios eventos y te preguntó cuál
@@ -47,7 +49,15 @@ def llamar(accion: str, **campos):
     d = datos()
     if not conectado():
         raise RuntimeError("El puente de Google no está conectado (jarvis.bat, opción 15).")
-    respuesta = _enviar(d["url"], {"accion": accion, "clave": d["clave"], **campos})
+    cuerpo = {"accion": accion, "clave": d["clave"], **campos}
+    reintentar = accion in SOLO_LEEN or (accion == "contactos" and "guardar" not in campos)
+    try:
+        respuesta = _enviar(d["url"], cuerpo)
+    except (OSError, ValueError):                 # sin red un momento, o Google respondió a medias
+        if not reintentar:
+            raise
+        time.sleep(1.5)
+        respuesta = _enviar(d["url"], cuerpo)
     if not respuesta.get("ok"):
         raise RuntimeError(respuesta.get("error") or "El puente no respondió bien.")
     return respuesta
@@ -175,8 +185,12 @@ def crear_evento(titulo, fecha, hora="", duracion_min=60):
 
 # --- entender «el práctico de mañana a las 8»
 DIA_RE = r"\b(hoy|pasado manana|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b"
-HORA_RE = (r"\b(?:a\s+)?(?:las?\s+)(\d{1,2}|una)(?:\s*[:\s]\s*(\d{2})\b|\s+y\s+(media|cuarto))?"
+HORA_NUMEROS = {"una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7, "ocho": 8, "nueve": 9,
+                "diez": 10, "once": 11, "doce": 12}
+HORA_RE = (r"\b(?:a\s+)?(?:las?\s+)(\d{1,2}|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)"
+           r"(?:\s*[:\s]\s*(\d{2})\b|\s+y\s+(media|cuarto|quince|treinta)|\s+(menos cuarto))?"
            r"(?:\s+(?:de|en|por)\s+la\s+(manana|tarde|noche))?(?:\s+(?:hrs?|horas))?\b")
+MEDIODIA_RE = r"\b(al\s+)?(mediodia|medio dia|medianoche|media noche)\b"
 PARTE_DEL_DIA = r"\b(en|de|por)\s+la\s+(manana|tarde|noche)\b"
 MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
          "noviembre", "diciembre"]
@@ -205,14 +219,16 @@ def _dia(palabra: str, destino=False) -> datetime.date:
 
 def _horas(m) -> list:
     """Las horas que pudo querer decir, la más probable primero: «a las 3» -> 15:00 o 03:00."""
-    h = 1 if m.group(1) == "una" else int(m.group(1))
-    mi = int(m.group(2)) if m.group(2) else {"media": 30, "cuarto": 15}.get(m.group(3), 0)
-    parte = m.group(4)
+    h = HORA_NUMEROS.get(m.group(1)) or int(m.group(1))
+    mi = int(m.group(2)) if m.group(2) else {"media": 30, "treinta": 30, "cuarto": 15, "quince": 15}.get(m.group(3), 0)
+    if m.group(4):                                       # «a las ocho menos cuarto» = 7:45
+        h, mi = (h - 1) % 24, 45
+    parte = m.group(5)
     if h > 23 or mi > 59:
         return []
     if parte in ("tarde", "noche") and h < 12:
         h += 12
-    elif parte == "manana" and h == 12:
+    elif parte in ("manana", "noche") and h == 12:      # «a las doce de la noche» = medianoche
         h = 0
     elif not parte and 1 <= h <= 5:
         return [f"{h + 12:02d}:{mi:02d}", f"{h:02d}:{mi:02d}"]
@@ -225,7 +241,10 @@ def _leer_frase(texto: str, destino=False):
     """'el practico de hematologia de manana a las 8' -> ('practico hematologia', fecha de mañana, ['08:00', '20:00'])"""
     mh = re.search(HORA_RE, texto)
     horas = _horas(mh) if mh else []
-    resto = re.sub(PARTE_DEL_DIA, " ", re.sub(HORA_RE, " ", texto))
+    mm = None if mh else re.search(MEDIODIA_RE, texto)
+    if mm:
+        horas = ["12:00"] if "dia" in mm.group(2) else ["00:00"]
+    resto = re.sub(PARTE_DEL_DIA, " ", re.sub(MEDIODIA_RE, " ", re.sub(HORA_RE, " ", texto)))
     md = re.search(DIA_RE, resto)
     dia = _dia(md.group(1), destino) if md else None
     mf = re.search(FECHA_RE, resto)                       # «el 5 de diciembre»
@@ -416,9 +435,11 @@ def orden(t: str):
         if m:
             return _amable(lambda: leer_correo(m.group("q") or "")) if conectado() \
                 else SIN_PUENTE.format("leer tu Gmail")
-        if re.search(r"\b(tengo|nuevos?|revisa|lee|leeme|sin leer|llego|llegaron|hay|algun|mis)\b", t):
+        if re.search(r"\b(tengo|nuevos?|revisa|lee|leeme|sin leer|llego|llegaron|hay|algun|mis|importantes?)\b", t):
             m = re.search(r"\b(correos?|mails?|emails?)\s+(de|del|sobre)\s+(la\s+|el\s+)?(?P<q>.+)$", t)
             buscar = f"{m.group('q')} newer_than:14d" if m else ""
+            if re.search(r"\bimportantes?\b", t):
+                buscar = "is:unread is:important in:inbox"
             return _amable(lambda: correos(buscar)) if conectado() else SIN_PUENTE.format("leer tu Gmail")
     return None
 
@@ -431,6 +452,8 @@ def _quien(de: str) -> str:
 def correos(buscar: str = "", cuantos=5, detalle=False) -> str:
     lista = llamar("correos", buscar=buscar or "is:unread in:inbox", max=cuantos)["correos"]
     if not lista:
+        if buscar == "is:unread is:important in:inbox":
+            return "No tienes correos importantes sin leer."
         return "No tienes correos sin leer." if not buscar else "No encontré correos con eso."
     partes = []
     for i, c in enumerate(lista, 1):
@@ -438,7 +461,9 @@ def correos(buscar: str = "", cuantos=5, detalle=False) -> str:
         if detalle:
             linea += f" ({c['resumen'][:200]})"
         partes.append(linea)
+    importantes = buscar == "is:unread is:important in:inbox"
     cabeza = (f"Tienes {len(lista)} correo{'s' if len(lista) != 1 else ''} sin leer" if not buscar
+              else f"Tienes {len(lista)} importante{'s' if len(lista) != 1 else ''} sin leer" if importantes
               else f"Encontré {len(lista)}")
     return cabeza + ". " + ". ".join(partes) + "."
 

@@ -26,6 +26,7 @@ NAVEGADOR = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 
 # Se llama cuando un recordatorio vence (jarvis.py la conecta con la voz).
 AVISAR = print
+AL_LEER_AGENDA = lambda eventos: None             # jarvis.py la usa para mostrar tu día en la pantalla
 
 
 # ----------------------------------------------------------------- ajustes
@@ -441,8 +442,10 @@ def vigilar_agenda():
         try:
             antes = config().get("aviso_minutos", [30, 10])
             ahora = datetime.datetime.now().astimezone()
-            for fecha, h, titulo, inicio in eventos_entre(ahora.date(), 1) or []:
-                if inicio is None:
+            eventos = eventos_entre(ahora.date(), 1)
+            AL_LEER_AGENDA(eventos)
+            for fecha, h, titulo, inicio in eventos or []:
+                if inicio is None or titulo.startswith("⏰"):          # los recordatorios ya suenan a su hora
                     continue
                 faltan = (inicio - ahora).total_seconds() / 60
                 clave = (titulo, inicio.isoformat())
@@ -474,7 +477,8 @@ CLIMA = {0: "despejado", 1: "casi despejado", 2: "parcialmente nublado", 3: "nub
 def hora_hablada(hhmm: str) -> str:
     """'18:45' -> '6:45 de la tarde'; '07:00' -> '7 de la mañana'."""
     h, m = (int(x) for x in hhmm.split(":"))
-    parte = "de la mañana" if h < 12 else "de la tarde" if h < 19 else "de la noche"
+    parte = ("de la noche" if h == 0 else "de la mañana" if h < 12 else "del mediodía" if h == 12 else
+             "de la tarde" if h < 19 else "de la noche")
     h12 = h % 12 or 12
     return f"{h12}{':' + f'{m:02d}' if m else ''} {parte}"
 
@@ -573,13 +577,46 @@ def clima(lugar: str, detalle=False, rango=True):
 
 
 # ----------------------------------------------------------------- recordatorios
-def recordar_en(minutos: float, que: str):
+def recordar_en(minutos: float, que: str, a_las: datetime.datetime = None):
+    """Rojo te lo dice en la laptop a esa hora. Con el puente, además queda en tu Google Calendar con aviso:
+    así te suena el celular aunque no estés en la laptop (o aunque Rojo se haya apagado)."""
     que = que.strip() or "lo que me pediste"
+
     def sonar():
         AVISAR(f"Te recuerdo: {que}.")
     threading.Timer(minutos * 60, sonar).start()
+    import puente
+    en_celular = ""
+    if puente.conectado() and minutos >= 1:
+        momento = a_las or datetime.datetime.now() + datetime.timedelta(minutes=minutos)
+
+        def agendar():
+            try:
+                puente.llamar("crear_evento", titulo=f"⏰ {que}", inicio=momento.astimezone().isoformat(),
+                              fin=(momento + datetime.timedelta(minutes=15)).astimezone().isoformat(), aviso=0)
+                puente._cache.clear()
+            except Exception as e:
+                print(f"   (No pude poner el recordatorio en tu Google Calendar: {str(e)[:80]})")
+        threading.Thread(target=agendar, daemon=True).start()
+        en_celular = " También te suena en el celular."
+    if a_las:
+        hoy = datetime.date.today()
+        dia = ("hoy" if a_las.date() == hoy else "mañana" if a_las.date() == hoy + datetime.timedelta(days=1)
+               else f"el {DIAS[a_las.weekday()]} {a_las.day}")
+        return f"Listo. Te recuerdo {que} {dia} a las {hora_hablada(a_las.strftime('%H:%M'))}.{en_celular}"
     cuando = f"{round(minutos)} minuto{'s' if round(minutos) != 1 else ''}" if minutos >= 1 else "unos segundos"
-    return f"Listo. En {cuando} te recuerdo {que}."
+    return f"Listo. En {cuando} te recuerdo {que}.{en_celular}"
+
+
+def quitar_partes(original: str, patrones) -> str:
+    """Borra de lo que dijiste (con tildes) las partes que calzan con los patrones (que se buscan sin tildes)."""
+    letras = list(original)
+    alineado = list(alinear(original))
+    for patron in patrones:                           # en orden: lo que ya se borró no estorba al siguiente
+        for m in list(re.finditer(patron, "".join(alineado))):
+            for i in range(m.start(), m.end()):
+                letras[i] = alineado[i] = " "
+    return " ".join("".join(letras).split()).strip(" .,;:¿?¡!")
 
 
 # ----------------------------------------------------------------- programas
@@ -777,6 +814,12 @@ def ejecutar(texto: str):
     if respuesta_puente:
         return respuesta_puente
 
+    # Diagnóstico, informe para mandar y novedades
+    import diagnostico
+    respuesta_diagnostico = diagnostico.preguntar(t)
+    if respuesta_diagnostico:
+        return respuesta_diagnostico
+
     # Rojo de bolsillo: «conecta mi celular» muestra el código QR
     if re.search(r"\b(conecta|conectar|vincula|pasa|pon|instala)\b.*\b(mi )?(celular|telefono|movil)\b", t) and \
             not re.search(r"\b(whatsapp|mensaje|numero)\b", t):
@@ -803,16 +846,34 @@ def ejecutar(texto: str):
     if respuesta_oficina:
         return respuesta_oficina
 
-    # Recordatorios: "recuérdame en 20 minutos sacar la ropa"
+    # Recordatorios: "recuérdame en 20 minutos sacar la ropa", "recuérdame a las 8 de la noche llamar a mi mamá"
     if "recuerdame" in t or "avisame" in t:
+        original = unicodedata.normalize("NFC", texto)
+        inicio = re.search(r"\b(recuerdame|avisame)\b", alinear(original))
+        resto = original[inicio.end():] if inicio else original
         minutos = minutos_en(t)
         if minutos:
-            que = re.sub(r".*?(recuerdame|avisame)\s*", "", t)
-            que = re.sub(r"(dentro de |en )?(\d+|un|una|media|dos|tres|cuatro|cinco|seis|siete|ocho|"
-                         r"nueve|diez|quince|veinte|treinta|cuarenta|sesenta)\s+(minutos?|min|horas?|"
-                         r"segundos?)\s*", "", que)
-            que = re.sub(r"^(que|de|para)\s+", "", que)
-            return recordar_en(minutos, que)
+            que = quitar_partes(resto, [r"(dentro de |en )?(\d+|un|una|media|dos|tres|cuatro|cinco|seis|siete|ocho|"
+                                        r"nueve|diez|quince|veinte|treinta|cuarenta|sesenta)\s+(minutos?|min|horas?|"
+                                        r"segundos?)\b", r"(dentro de |en )?media hora"])
+            return recordar_en(minutos, re.sub(r"^(que|de|para)\s+", "", que, flags=re.IGNORECASE))
+        import puente
+        _, dia, horas = puente._leer_frase(t)
+        if horas:
+            ahora = datetime.datetime.now()
+            a_las = datetime.datetime.combine(dia or ahora.date(), datetime.time.fromisoformat(horas[0]))
+            if a_las <= ahora and dia is None:
+                otra = next((h for h in horas[1:] if datetime.datetime.combine(ahora.date(),
+                             datetime.time.fromisoformat(h)) > ahora), None)    # «a las 8» y ya pasaron las 8 a. m.
+                a_las = (datetime.datetime.combine(ahora.date(), datetime.time.fromisoformat(otra)) if otra
+                         else a_las + datetime.timedelta(days=1))
+            if a_las <= ahora:
+                return "Esa hora ya pasó. ¿Para cuándo te lo recuerdo?"
+            if a_las > ahora:
+                que = quitar_partes(resto, [puente.HORA_RE, puente.MEDIODIA_RE, puente.PARTE_DEL_DIA, puente.DIA_RE,
+                                            r"\b(hoy|el)\b(?=\s*$)"])
+                que = re.sub(r"^(que|de|para|el|la)\s+", "", que, flags=re.IGNORECASE)
+                return recordar_en((a_las - ahora).total_seconds() / 60, que, a_las)
 
     # Volumen
     if "volumen" in t or "silencio" in t or "silencia" in t or "mutea" in t:

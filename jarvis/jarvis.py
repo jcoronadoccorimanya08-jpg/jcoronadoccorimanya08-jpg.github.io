@@ -1060,6 +1060,7 @@ def main():
     p.add_argument("--estudio", action="store_true", help="carpetas de estudio (tus PDFs)")
     p.add_argument("--puente", action="store_true", help="conectar el puente de Google")
     p.add_argument("--celular", action="store_true", help="Rojo en tu celular (código QR)")
+    p.add_argument("--diagnostico", action="store_true", help="revisar que todo esté bien y copiar el informe")
     modo = p.parse_args()
 
     if modo.clave:
@@ -1084,6 +1085,13 @@ def main():
         return manejar_estudio()
     if modo.puente:
         return conectar_puente()
+    if modo.diagnostico:
+        import diagnostico
+        print("Revisando…")
+        print(diagnostico.diagnostico())
+        print("\n" + diagnostico.informe())
+        input("\nAprieta Enter para cerrar. ")
+        return
     if modo.celular:
         import celular
         print(celular.mostrar_qr())
@@ -1149,6 +1157,8 @@ def main():
             cambiar(estado="esperando")
     import modos
     modos.DECIR = decir_una_vez
+    poderes.AL_LEER_AGENDA = lambda eventos: cambiar(hoy=None if eventos is None else [
+        {"hora": h if h != "todo el día" else "Todo el día", "titulo": n} for _, h, n, _ in eventos])
     threading.Thread(target=poderes.vigilar_agenda, daemon=True).start()   # avisos antes de cada evento
     threading.Thread(target=poderes.renovar_accesos, daemon=True).start()  # sin «¿Ejecutar?» al prender
     import estudio
@@ -1161,6 +1171,10 @@ def main():
     import numpy as np
     import sounddevice as sd
     bienvenida = poderes.saludo()
+    import diagnostico
+    novedad = diagnostico.para_el_saludo()             # una sola vez después de actualizarse
+    if novedad:
+        bienvenida = f"{bienvenida} {novedad}"
     print("Jarvis:", bienvenida)
     cambiar(estado="hablando", jarvis=bienvenida)
     voz.decir(bienvenida)

@@ -180,3 +180,16 @@ Luego, en Chrome del celular: menú ⋮ → «Agregar a la pantalla principal».
 - Los contactos de WhatsApp son los mismos en la laptop y el celular (se juntan solos por el puente).
 - En el celular solo se guarda (`rojo-movil.*`): la conexión con el puente, tu nombre, tu ciudad, tus ajustes y lo que
   le pidas recordar. Pruebas: `node jarvis/pruebas_movil.js` (desde la carpeta del sitio; celular simulado).
+
+## Versión 32: diagnóstico, novedades, recordatorios en el celular y tu día en la pantalla
+
+- **Diagnóstico** (`diagnostico.py`): «Rojo, diagnóstico» (u opción 17, o el botón de la pantalla) revisa internet,
+  Groq, el puente (y su versión), la agenda, el micrófono, tus apps, tus apuntes, tus contactos y el arranque con
+  Windows. «Copia el informe» deja un informe sin claves en el portapapeles y en `Documentos\Rojo`.
+- **Novedades**: después de actualizarse, Rojo lo cuenta una vez en el saludo; «¿qué hay de nuevo?» las repite.
+- **Recordatorios**: «recuérdame a las 8 de la noche…», «mañana a las 7…», «el viernes a las 3 de la tarde…»,
+  «al mediodía…». Con el puente, además quedan en Google Calendar con aviso: te suena el celular.
+- **Horas dichas con palabras**: «a las ocho y media», «a las ocho menos cuarto», «a las doce de la noche».
+- **Correos importantes**: «¿tengo correos importantes?».
+- **Puente más firme**: si Google falla un momento, Rojo reintenta lo que solo lee (nunca un borrado).
+- **Pantalla**: muestra tu agenda de hoy y tiene botones de diagnóstico, informe y novedades.
