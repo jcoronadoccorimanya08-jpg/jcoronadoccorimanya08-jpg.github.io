@@ -24,6 +24,8 @@ from pathlib import Path
 import poderes
 
 NOVEDADES = {
+    36: ("La opción 15 ya no abre otro proyecto si ya tienes el puente: pegas la URL y listo, y si algo falla te "
+         "digo exactamente qué corregir."),
     35: "Cuando me actualizo, mi menú de jarvis.bat también se cambia al instante: ya no queda el viejo abierto.",
     34: ("Te cuento cómo te fue en la semana: dime «¿cómo me fue esta semana?». Además corregí detalles: un «¿qué?» "
          "ya no cuenta como «sí» al borrar un evento, los recordatorios que pones en el celular también suenan en la "
@@ -44,7 +46,7 @@ NOVEDADES = {
 }
 
 
-TITULARES = {35: "Mi menú se actualiza al instante.", 34: "Ahora te cuento cómo te fue en la semana.", 33: "Mi menú ya dice Rojo.",
+TITULARES = {36: "La opción 15 te dice qué corregir.", 35: "Mi menú se actualiza al instante.", 34: "Ahora te cuento cómo te fue en la semana.", 33: "Mi menú ya dice Rojo.",
              32: "Ahora me reviso solo: dime «diagnóstico».", 31: "Ya vivo también en tu celular.",
              30: "Tengo modo estudio, modo examen y buenas noches.", 29: "Muevo y borro eventos de tu agenda."}
 PRIMERA_CON_NOVEDADES = 32          # antes de esta versión, Rojo no contaba novedades

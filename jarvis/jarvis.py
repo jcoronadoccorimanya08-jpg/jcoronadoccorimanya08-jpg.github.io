@@ -947,6 +947,10 @@ def conectar_puente():
     import subprocess
     import puente
     codigo = puente.CARPETA_CODIGO
+    print("Si YA implementaste el puente, pega aquí su URL (termina en /exec).")
+    url = input("Si todavía no, solo aprieta Enter y te abro script.google.com: ").strip()
+    if url:
+        return _probar_puente(url)
     if os.name == "nt":
         subprocess.run(["powershell", "-NoProfile", "-Command",
                         f"Get-Content -Raw -Encoding UTF8 '{codigo}' | Set-Clipboard"], capture_output=True)
@@ -961,11 +965,23 @@ def conectar_puente():
     print("  4. Google pide permisos: Autorizar acceso > tu cuenta > «Google no verificó esta app» >")
     print("     Configuración avanzada > Ir a Puente de Rojo > Permitir. (Es tu propio programa, en tu cuenta.)")
     print("  5. Copia la «URL de la aplicación web» (termina en /exec).\n")
-    url = input("Pega aquí la URL: ").strip()
-    resultado = puente.conectar(url)
-    print(resultado)
-    if resultado.startswith("¡Listo!"):
-        print("\nPara tener a Rojo en tu celular: jarvis.bat, opción 16 (o dile «Rojo, conecta mi celular»).")
+    _probar_puente(input("Pega aquí la URL: ").strip())
+
+
+def _probar_puente(url):
+    """Intenta conectar; si falla, explica qué corregir y deja volver a intentar sin abrir otro proyecto."""
+    import puente
+    for intento in range(5):
+        resultado = puente.conectar(url)
+        print("\n" + resultado)
+        if resultado.startswith("¡Listo!"):
+            print("\nPara tener a Rojo en tu celular: jarvis.bat, opción 16 (o dile «Rojo, conecta mi celular»).")
+            return
+        otra = input("\nCuando lo corrijas, aprieta Enter para probar otra vez (o pega otra URL; escribe «salir» para "
+                     "terminar): ").strip()
+        if otra.lower() == "salir":
+            return
+        url = otra or url
 
 
 def conectar_calendario():

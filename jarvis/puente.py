@@ -71,6 +71,35 @@ def _amable(hacer):
         return f"No pude hablar con tu cuenta de Google: {str(e)[:100]}"
 
 
+def probar(url: str) -> str:
+    """Abre la dirección como lo haría Chrome y dice en palabras qué está mal ('' si responde bien)."""
+    import urllib.error
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "rojo"}), timeout=30) as r:
+            codigo, texto = r.status, r.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        codigo, texto = e.code, e.read().decode("utf-8", "replace")
+    except Exception as e:
+        return f"No hay conexión con Google ({str(e)[:80]}). Revisa tu internet."
+    try:
+        if json.loads(texto).get("puente") == "Rojo":
+            return ""
+    except ValueError:
+        pass
+    t = texto.lower()
+    if "dopost" in t or "doget" in t or "función de secuencia" in t or "script function" in t:
+        return ("Google no encuentra el código del puente: en el proyecto, pega el código, guárdalo (Ctrl + S) y haz "
+                "Implementar > Administrar implementaciones > lápiz > Versión: Nueva versión > Implementar.")
+    if "accounts.google" in t or "servicelogin" in t or "iniciar sesi" in t or "sign in" in t or codigo in (401, 403):
+        return ("Google pide iniciar sesión: el puente no quedó abierto para Rojo. En Implementar > Administrar "
+                "implementaciones > lápiz, pon «Ejecutar como: Yo» y «Quién tiene acceso: Cualquier usuario» "
+                "(no «con cuenta de Google»), Versión: Nueva versión > Implementar.")
+    if codigo == 404:
+        return "Esa dirección no existe: copia otra vez la URL completa de la aplicación web (con el botón Copiar)."
+    resumen = re.sub(r"<[^>]+>", " ", texto)
+    return f"Google respondió algo raro (código {codigo}): {' '.join(resumen.split())[:150]}"
+
+
 def conectar(url: str) -> str:
     """Primera vez: Rojo elige una clave secreta al azar, se la da al puente junto con tu clave de Groq
     (para el celular) y prueba que todo funcione."""
@@ -83,6 +112,9 @@ def conectar(url: str) -> str:
     cuerpo = {"accion": "configurar", "clave_nueva": clave, "groq": gratis.leer_clave() or ""}
     if mismo:
         cuerpo["clave"] = clave
+    problema = probar(url)
+    if problema:
+        return problema
     try:
         respuesta = _enviar(url, cuerpo)
     except Exception as e:

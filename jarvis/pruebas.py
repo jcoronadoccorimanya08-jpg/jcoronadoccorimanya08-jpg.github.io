@@ -589,6 +589,8 @@ def lista_de_archivos_y_version_al_dia():
 
 
 # ---------------------------------------------------------------- puente de Google
+import puente as _puente  # noqa: E402
+PROBAR_REAL = _puente.probar
 EVENTOS_ENTRE_REAL = poderes.eventos_entre        # otras pruebas los reemplazan: aquí se usan los de verdad
 CREAR_EVENTO_REAL = poderes.crear_evento
 
@@ -661,6 +663,7 @@ class PuenteFalso:
 
 def con_puente(falso):
     import puente
+    puente.probar = lambda url: ""                  # sin internet en las pruebas: la dirección «responde bien»
     limpiar_config()
     poderes.guardar_config(puente={"url": "https://script.google.com/macros/s/x/exec", "clave": falso.clave})
     poderes.eventos_entre, poderes.crear_evento = EVENTOS_ENTRE_REAL, CREAR_EVENTO_REAL
@@ -1316,6 +1319,36 @@ def menu_nuevo_se_cambia_apenas_llega():
         assert lineas[1] == cambio, (bat, lineas[1])                        # al abrirse
         i = lineas.index("python actualizar.py")
         assert cambio in lineas[i + 1:i + 3], (bat, lineas[i + 1:i + 3])  # y justo después de actualizarse
+
+@prueba
+def puente_explica_que_corregir():
+    import puente
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    respuesta = {}
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            self.send_response(respuesta["codigo"])
+            self.end_headers()
+            self.wfile.write(respuesta["texto"].encode())
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_port}/macros/s/x/exec"
+    puente.probar = PROBAR_REAL
+    try:
+        for codigo, texto, esperado in [
+                (200, '<html><a href="https://accounts.google.com/ServiceLogin">Iniciar sesión</a></html>', "Cualquier usuario"),
+                (200, "No se encontró la función de secuencia de comandos: doGet", "Nueva versión"),
+                (404, "Not found", "no existe"),
+                (200, '{"ok": true, "puente": "Rojo", "version": 2}', "")]:
+            respuesta.update(codigo=codigo, texto=texto)
+            r = puente.probar(url)
+            assert (esperado in r) if esperado else r == "", (codigo, r)
+    finally:
+        srv.shutdown()
 
 # ---------------------------------------------------------------- correr
 if __name__ == "__main__":
