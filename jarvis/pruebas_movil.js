@@ -31,7 +31,8 @@ const sinTildes = (t) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''
 
 // Lo que hace puente.gs (y Groq detrás), simulado.
 function puenteFalso() {
-  const estado = { eventos: [], hecho: [], contactos: { mama: { nombre: 'Mamá', numero: '+59171234567' } }, siguiente: 1 };
+  const estado = { eventos: [], hecho: [], contactos: { mama: { nombre: 'Mamá', numero: '+59171234567' } }, siguiente: 1,
+    version: 2, fallarUnaVez: false };
   const agregar = (titulo, inicio, fin) => {
     const ev = { id: `ev${estado.siguiente++}`, titulo, inicio: new Date(inicio).toISOString(),
       fin: new Date(fin || new Date(inicio).getTime() + 36e5).toISOString(), todo_el_dia: false };
@@ -59,6 +60,7 @@ function puenteFalso() {
     if (p.clave !== CLAVE) return { ok: false, error: 'Clave incorrecta.' };
     estado.hecho.push(p);
     switch (p.accion) {
+      case 'hola': return { ok: true, version: estado.version };
       case 'agenda': return { ok: true, eventos: dentro(p) };
       case 'buscar_evento': {
         const palabras = sinTildes(p.buscar).split(/\s+/).filter((x) => x.length > 2);
@@ -96,9 +98,15 @@ async function main() {
   const contexto = await navegador.newContext({ ...devices['Pixel 7'], locale: 'es-BO', timezoneId: 'America/La_Paz',
     serviceWorkers: 'block' });
   const falso = puenteFalso();
-  await contexto.route('https://script.google.com/**', (route) => route.fulfill({ status: 200,
-    headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'application/json',
-    body: JSON.stringify(falso.responder(JSON.parse(route.request().postData()))) }));
+  await contexto.route('https://script.google.com/**', (route) => {
+    const pedido = JSON.parse(route.request().postData());
+    if (falso.estado.fallarUnaVez && pedido.accion === 'agenda') {          // Google falla un momento
+      falso.estado.fallarUnaVez = false;
+      return route.abort('failed');
+    }
+    return route.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'application/json',
+      body: JSON.stringify(falso.responder(pedido)) });
+  });
   await contexto.route('https://geocoding-api.open-meteo.com/**', (route) => route.fulfill({ status: 200,
     headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'application/json',
     body: JSON.stringify({ results: [{ name: 'Cochabamba', latitude: -17.39, longitude: -66.16 }] }) }));
@@ -113,7 +121,9 @@ async function main() {
     window.__dichos = [];
     window.__abiertos = [];
     window.open = (url) => { window.__abiertos.push(url); return null; };
-    const sintesis = { speak: (u) => { window.__dichos.push(u.text); setTimeout(() => u.onend && u.onend(), 0); },
+    window.__velocidades = [];
+    const sintesis = { speak: (u) => { window.__dichos.push(u.text); window.__velocidades.push(u.rate);
+      setTimeout(() => u.onend && u.onend(), 0); },
       cancel() {}, getVoices: () => [], addEventListener() {} };
     Object.defineProperty(window, 'speechSynthesis', { value: sintesis });
   });
@@ -184,7 +194,33 @@ async function main() {
   assert.strictEqual(recordatorio.aviso, 0);
   assert.ok(Math.abs(new Date(recordatorio.inicio) - (Date.now() + 20 * 60000)) < 90000);
 
-  // 6. Habla lo que responde, sin asteriscos; nada se rompe; nada se sale de la pantalla
+  // 6. Versión 1.1: correos importantes, reintento si Google falla, velocidad de la voz
+  assert.strictEqual(await preguntar('¿Tengo correos importantes?'),
+    'Tienes 2 importantes sin leer. 1, de UNITEPC: Suspensión de clases. 2, de Banco: Tu extracto.');
+  assert.strictEqual(falso.estado.hecho.at(-1).buscar, 'is:unread is:important in:inbox');
+  falso.estado.fallarUnaVez = true;
+  assert.match(await preguntar('¿Qué tengo mañana?'), /^(No tienes nada en tu calendario para mañana|Para mañana tienes)/);
+  assert.strictEqual(falso.estado.fallarUnaVez, false);
+  await pagina.evaluate(() => localStorage.setItem('rojo-movil.velocidad', '1.3'));
+  await preguntar('¿Qué hora es?');
+  assert.ok(Math.abs(await pagina.evaluate(() => window.__velocidades.at(-1)) - 1.3) < 0.001);
+
+  // 7. En la noche, la tarjeta muestra también lo de mañana; si el puente es viejo, avisa cómo actualizarlo
+  const manana = new Date(new Date(`${hoyLaPaz()}T12:00:00-04:00`).getTime() + 864e5).toISOString().slice(0, 10);
+  falso.estado.eventos.push({ id: 'evm', titulo: 'Clase de Anatomía', inicio: new Date(`${manana}T08:00:00-04:00`).toISOString(),
+    fin: new Date(`${manana}T10:00:00-04:00`).toISOString(), todo_el_dia: false });
+  falso.estado.version = 1;
+  const noche = await contexto.newPage();
+  await noche.clock.setFixedTime(new Date(`${hoyLaPaz()}T20:30:00-04:00`));
+  await noche.addInitScript(() => localStorage.removeItem('rojo-movil.puente-revisado'));
+  await noche.goto(`${sitio}/rojo-movil/`);
+  await noche.waitForSelector('#hoy-lista .subtitulo');
+  assert.match(await noche.textContent('#hoy-lista'), /Mañana, \w+ \d+\s*08:00\s*Clase de Anatomía/);
+  await noche.waitForSelector('#aviso:not(.oculto)');
+  assert.match(await noche.textContent('#aviso'), /^Tu puente de Google es viejo \(versión 1\)/);
+  await noche.close();
+
+  // 8. Habla lo que responde, sin asteriscos; nada se rompe; nada se sale de la pantalla
   const dichos = await pagina.evaluate(() => window.__dichos.join(' '));
   assert.ok(dichos.includes('Listo, borré «Práctico de Hematología» de tu agenda.') && !dichos.includes('*'));
   assert.deepStrictEqual(errores, []);
