@@ -13,6 +13,8 @@ if not exist .venv (
 )
 call .venv\Scripts\activate.bat
 python actualizar.py
+rem Si la actualizacion trajo un menu nuevo, se cambia ahora mismo (no la proxima vez)
+if exist "%~f0.nuevo" ( move /y "%~f0.nuevo" "%~f0" >nul & "%~f0" %* & exit /b )
 echo Revisando que todo este al dia...
 pip install -q -r requirements.txt >nul 2>nul
 pip install -q --no-deps openwakeword >nul 2>nul

@@ -1307,6 +1307,16 @@ def como_me_fue_esta_semana():
         poderes.eventos_entre = EVENTOS_ENTRE_REAL
 
 
+@prueba
+def menu_nuevo_se_cambia_apenas_llega():
+    origen = Path(os.environ["ROJO_ORIGEN"])
+    cambio = 'if exist "%~f0.nuevo" ( move /y "%~f0.nuevo" "%~f0" >nul & "%~f0" %* & exit /b )'
+    for bat in ("jarvis.bat", "iniciar_jarvis.bat"):
+        lineas = (origen / bat).read_text(encoding="utf-8").splitlines()
+        assert lineas[1] == cambio, (bat, lineas[1])                        # al abrirse
+        i = lineas.index("python actualizar.py")
+        assert cambio in lineas[i + 1:i + 3], (bat, lineas[i + 1:i + 3])  # y justo después de actualizarse
+
 # ---------------------------------------------------------------- correr
 if __name__ == "__main__":
     import io
