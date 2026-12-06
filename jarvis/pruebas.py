@@ -1430,6 +1430,50 @@ def stop_para_la_musica():
     finally:
         poderes.parar_musica, poderes.cerrar = original, cerrar_antes
 
+@prueba
+def oido_se_acostumbra_a_la_musica_y_vuelve_con_el_silencio():
+    musica = (np.sin(np.linspace(0, 2000, jarvis.FRECUENCIA * 3)) * 0.05).astype(np.float32)   # 3 s de música
+    ruido = jarvis.nuevo_ruido(0.005, musica, 2.5, np)
+    energia = float(np.sqrt(np.mean(musica ** 2)))
+    assert ruido * 2.5 > energia, (ruido, energia)             # la música ya no lo despierta
+    assert jarvis.nuevo_ruido(0.005, musica * 20, 2.5, np) == 0.08   # nunca se vuelve sordo del todo
+    assert jarvis.nuevo_ruido(0.005, musica[:100], 2.5, np) == 0.005  # un ruidito corto no cambia nada
+
+
+@prueba
+def tocar_el_nucleo_lo_calla():
+    sd = sys.modules["sounddevice"]
+    sonando = {"activo": False}
+    class Sonido:
+        active = property(lambda self: sonando["activo"])
+    stream = Sonido()
+    originales = {k: getattr(sd, k, None) for k in ("play", "stop", "get_stream", "wait")}
+    def tocar(*a, **k):                                     # suena, y a la mitad tocas el núcleo
+        sonando.update(activo=True)
+        voz.callar()
+    sd.play = tocar
+    sd.stop = lambda: sonando.update(activo=False)
+    sd.get_stream = lambda: stream
+    sd.wait = lambda: None
+    voz = jarvis.Voz.__new__(jarvis.Voz)
+    voz.np, voz.sd = np, sd
+    voz.parar = threading.Event()
+    sintetizadas = []
+    voz._sintetizar = lambda t: sintetizadas.append(t) or (np.zeros(10, dtype=np.int16), 22050)
+    try:
+        t0 = time.time()
+        voz.decir("Primera frase bastante larga para que suene un rato. Segunda frase que ya no debe sonar. "
+                  "Tercera frase que tampoco.")
+        assert time.time() - t0 < 2 and not sonando["activo"], "no se calló"
+        assert len(sintetizadas) <= 2, sintetizadas
+    finally:
+        for k, v in originales.items():
+            if v is None:
+                if hasattr(sd, k):
+                    delattr(sd, k)
+            else:
+                setattr(sd, k, v)
+
 # ---------------------------------------------------------------- correr
 if __name__ == "__main__":
     import io

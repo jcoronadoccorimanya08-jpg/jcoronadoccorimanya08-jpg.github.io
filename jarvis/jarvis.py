@@ -323,9 +323,11 @@ class Voz:
     """Edge (gratis, natural), ElevenLabs (créditos) o Piper (local). Si una falla, usa Piper."""
 
     def __init__(self):
+        import threading
         import numpy as np
         import sounddevice as sd
         self.np, self.sd = np, sd
+        self.parar = threading.Event()               # tocar el núcleo mientras habla: se calla
         self.clave = leer_clave()
         self.piper = None
         self.motor, self.id = voz_elegida()
@@ -386,18 +388,42 @@ class Voz:
         partes = trocear(texto)
         if not partes:
             return
+        if not hasattr(self, "parar"):
+            import threading
+            self.parar = threading.Event()
+        self.parar.clear()
         from concurrent.futures import ThreadPoolExecutor
         try:
             with ThreadPoolExecutor(max_workers=1) as fondo:
                 siguiente = fondo.submit(self._sintetizar, partes[0])
                 for i in range(len(partes)):
                     audio = siguiente.result()
+                    if self.parar.is_set():
+                        return
                     if i + 1 < len(partes):
                         siguiente = fondo.submit(self._sintetizar, partes[i + 1])
                     self.sd.play(*audio)
-                    self.sd.wait()
+                    self._esperar_audio(len(audio[0]) / audio[1])
         except Exception as e:
             print(f"   (No pude hablar por el parlante: {str(e)[:80]})")
+
+
+    def _esperar_audio(self, segundos=60.0):
+        """Como sd.wait(), pero si tocan el núcleo corta en seco (y nunca espera más de lo que dura el audio)."""
+        try:
+            stream = self.sd.get_stream()
+        except Exception:
+            self.sd.wait()
+            return
+        limite = time.time() + segundos + 2
+        while getattr(stream, "active", False) and time.time() < limite:
+            if self.parar.is_set():
+                self.sd.stop()
+                return
+            time.sleep(0.05)
+
+    def callar(self):
+        self.parar.set()
 
 
 def trocear(texto: str, largo=220):
@@ -507,7 +533,10 @@ class Oido:
         audio, callado, hablo = [], 0, False
         sensibilidad = float(poderes.config().get("sensibilidad_voz", 2.5))
         with self.sd.InputStream(samplerate=FRECUENCIA, channels=1, dtype="float32", device=microfono()) as mic:
-            ruido = max(np.sqrt(np.mean(mic.read(bloque)[0] ** 2)) * sensibilidad, 0.003)
+            inicio = [mic.read(bloque)[0][:, 0] for _ in range(3)]
+            audio.extend(inicio)
+            # El ruido del cuarto: el más bajo de los 3 primeros trozos (así no cuenta el eco de la voz de Rojo)
+            ruido = max(min(float(np.sqrt(np.mean(b ** 2))) for b in inicio) * sensibilidad, 0.003)
             for _ in range(int(max_seg / 0.1)):
                 trozo = mic.read(bloque)[0][:, 0]
                 audio.append(trozo)
@@ -595,12 +624,16 @@ class Activacion:
                 continue
             inicio = audio[: int(FRECUENCIA * 2.5)]             # solo el comienzo: es mucho más rápido
             texto = self.oido.texto(inicio, rapido=True)
-            if not texto:
+            if not texto or self._tiene_nombre(texto) is None:
+                # No era para Rojo (música, la tele, gente hablando): se acostumbra a ese ruido para no
+                # despertarse a cada rato. Cuando vuelve el silencio, se baja solo.
+                self.ruido = nuevo_ruido(self.ruido, audio, self.sensibilidad, self.np)
+                if texto:
+                    print(f"   (oí: {texto})")
+                    cambiar(oido=texto)
                 continue
             print(f"   (oí: {texto})")
             cambiar(oido=texto)
-            if self._tiene_nombre(texto) is None:
-                continue
             if len(audio) <= FRECUENCIA * 1.2:                  # solo dijo "Rojo"
                 return ""
             completo = self.oido.texto(audio)                    # la frase entera, con el oído preciso
@@ -608,6 +641,16 @@ class Activacion:
             i = self._tiene_nombre(completo)
             resto = " ".join(completo.split()[(i + 1) if i is not None else 0:]).strip(" ,.;:!¡¿?")
             return resto if len(resto) >= 3 else ""
+
+
+def nuevo_ruido(ruido, audio, sensibilidad, np, tope=0.08):
+    """Si sonó algo largo que no era para Rojo, el umbral sube justo por encima de ese ruido (sin pasar el tope)."""
+    bloque = int(FRECUENCIA * 0.1)
+    n = len(audio) // bloque
+    if n < 3:
+        return ruido
+    energias = np.sqrt(np.mean(np.asarray(audio[: n * bloque]).reshape(n, bloque) ** 2, axis=1))
+    return min(max(ruido, 1.1 * float(np.median(energias)) / max(sensibilidad, 0.1)), tope)
 
 
 def pitido(sd, np):
@@ -729,7 +772,10 @@ def servir_pantalla(cerebro, voz, boton, candado, abrir=True):
             except json.JSONDecodeError:
                 datos = {}
             if self.path == "/hablar":
-                boton.set()
+                if ESTADO.get("estado") == "hablando":
+                    voz.callar()
+                else:
+                    boton.set()
             elif self.path == "/conectar":
                 cambiar(jarvis=poderes.conectar_apps())
             elif self.path == "/apagar":
@@ -1285,6 +1331,7 @@ def main():
                     conversar(cerebro, voz, texto)
                     cambiar(estado="escuchando")
                     print("🎙️  ¿Algo más? (te escucho unos segundos)")
+                    time.sleep(0.25)                             # que se apague el eco de su voz
                     texto = oido.escuchar(espera_seg=poderes.config().get("seguir_escuchando", 5))
         except KeyboardInterrupt:
             print("\nHasta luego.")
