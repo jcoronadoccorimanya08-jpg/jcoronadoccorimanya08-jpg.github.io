@@ -24,6 +24,9 @@ from pathlib import Path
 import poderes
 
 NOVEDADES = {
+    38: ("Ahora entiendo «stop», «para», «basta» y «apaga la música»: cierro la música que puse yo, o la pauso si es "
+         "de otro lado. Al cerrar, si es una pestaña cierro solo esa (nunca todo Chrome), encuentro las carpetas abiertas "
+         "y si algo no se cierra (porque pregunta si guardar) te lo digo."),
     37: ("Desde tu celular puedes darme órdenes en la laptop: dile «en la laptop, pon música» o «¿está prendida mi "
          "laptop?». Y el celular ya habla con tu voz de ElevenLabs. Para eso actualiza el puente una vez: opción 15."),
     36: ("La opción 15 ya no abre otro proyecto si ya tienes el puente: pegas la URL y listo, y si algo falla te "
@@ -48,7 +51,7 @@ NOVEDADES = {
 }
 
 
-TITULARES = {37: "Ahora me puedes dar órdenes desde el celular; actualiza el puente con la opción 15.", 36: "La opción 15 te dice qué corregir.", 35: "Mi menú se actualiza al instante.", 34: "Ahora te cuento cómo te fue en la semana.", 33: "Mi menú ya dice Rojo.",
+TITULARES = {38: "Ahora entiendo «stop» para la música y cierro mejor las ventanas.", 37: "Ahora me puedes dar órdenes desde el celular; actualiza el puente con la opción 15.", 36: "La opción 15 te dice qué corregir.", 35: "Mi menú se actualiza al instante.", 34: "Ahora te cuento cómo te fue en la semana.", 33: "Mi menú ya dice Rojo.",
              32: "Ahora me reviso solo: dime «diagnóstico».", 31: "Ya vivo también en tu celular.",
              30: "Tengo modo estudio, modo examen y buenas noches.", 29: "Muevo y borro eventos de tu agenda."}
 PRIMERA_CON_NOVEDADES = 32          # antes de esta versión, Rojo no contaba novedades

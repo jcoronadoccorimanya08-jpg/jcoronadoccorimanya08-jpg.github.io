@@ -176,12 +176,16 @@ def cerrar_aparte():
     """Cierra al 100% el Chrome aparte de Rojo (y nada más)."""
     if not EN_WINDOWS:
         return False
-    orden = ("Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | "
-             f"Where-Object {{ $_.CommandLine -like '*{PERFIL_ROJO.name}*' }} | "
-             "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }")
-    subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", orden], capture_output=True)
+    orden = ("$p = @(Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | "
+             f"Where-Object {{ $_.CommandLine -like '*{PERFIL_ROJO.name}*' }}); "
+             "$p | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; $p.Count")
+    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", orden],
+                       capture_output=True, text=True)
     ULTIMO["aparte"] = False
-    return True
+    try:
+        return int((r.stdout or "0").strip().splitlines()[-1]) > 0     # ¿había música de Rojo abierta?
+    except (ValueError, IndexError):
+        return True
 
 
 def conectar_apps():
@@ -194,8 +198,9 @@ def conectar_apps():
 
 
 # ----------------------------------------------------------- ventanas de Windows
-def ventanas():
-    """[(id, título)] de las ventanas abiertas."""
+def ventanas_detalle():
+    """[(id, título, clase)] de las ventanas abiertas que de verdad se ven, de la de más adelante a la de más atrás.
+    Windows 11 tiene ventanas «escondidas» (apps suspendidas como Configuración): esas no cuentan."""
     if not EN_WINDOWS:
         return []
     import ctypes
@@ -208,12 +213,41 @@ def ventanas():
         if user32.IsWindowVisible(hwnd):
             largo = user32.GetWindowTextLengthW(hwnd)
             if largo:
-                buf = ctypes.create_unicode_buffer(largo + 1)
-                user32.GetWindowTextW(hwnd, buf, largo + 1)
-                lista.append((hwnd, buf.value))
+                oculta = ctypes.c_int(0)
+                try:
+                    ctypes.windll.dwmapi.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(oculta), ctypes.sizeof(oculta))
+                except Exception:
+                    pass
+                if not oculta.value:
+                    buf = ctypes.create_unicode_buffer(largo + 1)
+                    user32.GetWindowTextW(hwnd, buf, largo + 1)
+                    clase = ctypes.create_unicode_buffer(256)
+                    user32.GetClassNameW(hwnd, clase, 256)
+                    if buf.value not in ("Program Manager",):
+                        lista.append((hwnd, buf.value, clase.value))
         return True
     user32.EnumWindows(cada, 0)
     return lista
+
+
+def ventanas():
+    """[(id, título)] de las ventanas abiertas."""
+    return [(h, t) for h, t, _ in ventanas_detalle()]
+
+
+def al_frente(hwnd) -> bool:
+    """Pone una ventana adelante (la restaura si estaba minimizada)."""
+    if not EN_WINDOWS:
+        return False
+    import ctypes
+    import time as reloj
+    user32 = ctypes.windll.user32
+    if user32.IsIconic(hwnd):
+        user32.ShowWindow(hwnd, 9)                   # SW_RESTORE
+    tecla_combinada(0x12)                            # un toque de Alt: Windows deja pasar la ventana al frente
+    user32.SetForegroundWindow(hwnd)
+    reloj.sleep(0.35)
+    return user32.GetForegroundWindow() == hwnd
 
 
 def es_de_rojo(titulo: str):
@@ -230,35 +264,95 @@ NOMBRES_VENTANA = {"musica": "YouTube Music", "youtube music": "YouTube Music", 
                    "explorador": "Explorador", "chrome": "Google Chrome", "edge": "Edge"}
 
 
+NAVEGADORES = ("google chrome", "microsoft edge", "microsoft\u200b edge", "brave", "opera", "mozilla firefox")
+CARPETAS = r"(explorador( de archivos)?|archivos|carpetas?|la carpeta)"
+
+
+def es_navegador(titulo: str) -> bool:
+    t = titulo.lower()
+    return any(t.endswith(" - " + n) or t.endswith(" — " + n) for n in NAVEGADORES)
+
+
+def plan_cerrar(que: str, lista, ultimo=None):
+    """Qué cerrar (se puede probar sin Windows). lista: [(id, título, clase)], la primera es la de más adelante.
+    Devuelve [("musica",)], [("pestana", id), ("cerrar", id)…] o [("nada", mensaje)]."""
+    t = limpiar(que)
+    t = re.sub(r"^(el|la|los|las|mi|mis|esa|ese|esta|este|eso|esto|a|al)\s+(?=\S)", "", t).strip()
+    if re.search(r"\b(musica|cancion|canciones|youtube music)\b", t):
+        return [("musica",)]
+    propias = [v for v in lista if not es_de_rojo(v[1])]
+    if not t or re.fullmatch(r"(eso|esto|lo|ventana|pestana|esta ventana|esta pestana|todo eso)", t):
+        objetivo = next((v for v in propias if ultimo and limpiar(ultimo) in limpiar(v[1])), None) or \
+            (propias[0] if propias else None)
+        if not objetivo:
+            return [("nada", "No veo ninguna ventana para cerrar.")]
+        tab = "pestana" in t or es_navegador(objetivo[1])
+        return [("pestana" if tab else "cerrar", objetivo[0])]
+    buscado = next((v for k, v in NOMBRES_VENTANA.items() if re.search(rf"\b{k}\b", t)), t)
+    if re.fullmatch(CARPETAS, t):
+        coinciden = [v for v in propias if v[2] == "CabinetWClass"]
+    else:
+        coinciden = [v for v in propias if limpiar(buscado) in limpiar(v[1])]
+    if not coinciden:
+        return [("nada", f"No encontré {que.strip() or 'eso'} abierto. Si es una pestaña, ponla al frente y dime: "
+                         "cierra la pestaña.")]
+    pide_navegador = any(n.startswith(limpiar(buscado)) for n in NAVEGADORES)
+    return [("pestana" if es_navegador(v[1]) and not pide_navegador else "cerrar", v[0]) for v in coinciden]
+
+
 def cerrar(que: str):
-    """Cierra las ventanas cuyo título tenga lo pedido ("cierra la música", "cierra Word")."""
+    """«Cierra Word», «cierra la pestaña», «ciérralo», «cierra la música». Las pestañas del navegador se cierran
+    de a una (Ctrl + W), nunca toda la ventana con tus otras pestañas."""
+    if plan_cerrar(que, [])[0][0] == "musica":
+        return parar_musica()
     if not EN_WINDOWS:
         return "Eso solo funciona en Windows."
     import ctypes
-    t = limpiar(que)
-    if not t or re.search(r"\b(pestana|ventana|eso|esto|lo)\b", t) and not any(k in t for k in NOMBRES_VENTANA):
-        buscado = ULTIMO["titulo"]
-        if not buscado:                          # no abrió nada: cierra la pestaña que tienes al frente
-            frente = ctypes.windll.user32.GetForegroundWindow()
-            titulo = next((ti for h, ti in ventanas() if h == frente), "")
-            if es_de_rojo(titulo):
-                return "No sé qué pestaña cerrar. Dime cuál, por ejemplo cierra la música."
-            tecla_combinada(0x11, 0x57)          # Ctrl + W
-            return "Listo, cerré la pestaña."
-    else:
-        buscado = next((v for k, v in NOMBRES_VENTANA.items() if k in t), que.strip())
-    if ULTIMO.get("aparte") and (buscado in ("YouTube Music", "YouTube") or buscado == ULTIMO["titulo"]):
-        cerrar_aparte()
+    import time as reloj
+    user32 = ctypes.windll.user32
+    lista = ventanas_detalle()
+    titulos = {h: ti for h, ti, _ in lista}
+    if ULTIMO.get("aparte") and ULTIMO.get("titulo") == "YouTube Music" and \
+            re.fullmatch(r"\s*(eso|esto|lo|la ventana|ventana)?\s*", limpiar(que)):
+        return parar_musica()                            # «ciérralo» justo después de poner música
+    plan = plan_cerrar(que, lista, ULTIMO.get("titulo"))
+    if plan[0][0] == "musica" or (ULTIMO.get("aparte") and limpiar(que).strip() in ("youtube", "youtube music")):
+        return parar_musica()
+    if plan[0][0] == "nada":
+        return plan[0][1]
+    cerradas, pestanas = [], 0
+    for accion, hwnd in plan:
+        if accion == "pestana":
+            if al_frente(hwnd):
+                tecla_combinada(0x11, 0x57)              # Ctrl + W: solo esa pestaña
+                pestanas += 1
+        else:
+            user32.PostMessageW(hwnd, 0x0010, 0, 0)      # WM_CLOSE: como apretar la X
+            cerradas.append(hwnd)
+    ULTIMO["titulo"] = None
+    if cerradas:
+        reloj.sleep(1.5)
+        siguen = [titulos[h] for h in cerradas if user32.IsWindow(h) and user32.IsWindowVisible(h)]
+        if siguen:
+            return (f"Le pedí cerrar {siguen[0][:40]}, pero sigue abierto: seguro te pregunta si quieres guardar. "
+                    "Míralo en la pantalla.")
+    if pestanas and not cerradas:
+        return "Listo, cerré la pestaña." if pestanas == 1 else f"Listo, cerré {pestanas} pestañas."
+    if not cerradas and not pestanas:
+        return "No pude poner esa ventana al frente para cerrarla. Tócala y dime otra vez: cierra la pestaña."
+    return "Listo, cerrado."
+
+
+def parar_musica():
+    """«Stop», «para la música»: cierra la música que puso Rojo. Si la música es de otro lado (Spotify, tu
+    YouTube), la pausa con la tecla de música."""
+    if not EN_WINDOWS:
+        return "Eso solo funciona en Windows."
+    if cerrar_aparte():
         ULTIMO["titulo"] = None
-        return "Listo, cerrado."
-    cerradas = 0
-    for hwnd, titulo in ventanas():
-        if buscado.lower() in titulo.lower() and not es_de_rojo(titulo):
-            ctypes.windll.user32.PostMessageW(hwnd, 0x0010, 0, 0)     # WM_CLOSE
-            cerradas += 1
-    if ULTIMO["titulo"] == buscado:
-        ULTIMO["titulo"] = None
-    return "Listo, cerrado." if cerradas else f"No encontré {que.strip() or 'eso'} abierto."
+        return "Listo, paré la música."
+    tecla("pausa")
+    return "Listo, la pausé."
 
 
 ACCIONES_PC = {
@@ -269,6 +363,7 @@ ACCIONES_PC = {
     "bajar_volumen": lambda: tecla("bajar", 5),
     "silenciar": lambda: tecla("silencio"),
     "pausar_musica": lambda: tecla("pausa"),
+    "parar_musica": lambda: parar_musica(),
     "siguiente_cancion": lambda: tecla("siguiente"),
     "cancion_anterior": lambda: tecla("anterior"),
     "cerrar_lo_ultimo": lambda: cerrar("eso"),
@@ -896,6 +991,8 @@ def ejecutar(texto: str):
         return respuesta_oficina
 
     # Volumen
+    if re.search(r"\b(sube|subele|baja|bajale)\b.*\b(musica|cancion)\b", t):
+        t = t + " volumen"                             # «baja la música» = baja el volumen
     if "volumen" in t or "silencio" in t or "silencia" in t or "mutea" in t:
         if not EN_WINDOWS:
             return "Eso solo funciona en Windows."
@@ -944,8 +1041,15 @@ def ejecutar(texto: str):
         return "Siguiente." if tecla("siguiente") else "Eso solo funciona en Windows."
     if re.search(r"\b(anterior)\b", t) and ("cancion" in t or "tema" in t or t == "anterior"):
         return "Anterior." if tecla("anterior") else "Eso solo funciona en Windows."
-    if re.search(r"\b(pausa|pausala|deten|para la musica|quita la musica|continua|reanuda)\b", t):
-        return "Listo." if tecla("pausa") else "Eso solo funciona en Windows."
+    if re.fullmatch(r"(rojo\s+)?(stop|estop|stope|para|parala|paralo|parale|detente|detenla|deten|basta|ya basta|"
+                    r"corta|cortala|apagala|callala)(\s+(la|esa)?\s*(musica|cancion))?( por favor)?", t) or \
+            re.search(r"\b(para|parame|deten|detén|apaga|quita|quitame|corta|stop)\s+(la |esa |esta )?"
+                      r"(musica|cancion|canciones)\b", t):
+        return parar_musica()
+    if re.search(r"\b(pausa|pausala|pon pausa)\b", t):
+        return "Pausado." if tecla("pausa") else "Eso solo funciona en Windows."
+    if re.search(r"\b(continua|reanuda|sigue la musica|quita la pausa|dale play|play)\b", t):
+        return "Sigue la música." if tecla("pausa") else "Eso solo funciona en Windows."
 
     # Apagar o bloquear la laptop
     if re.search(r"\bcancela(r)?\b.*\bapagado\b|\bno apagues\b", t):

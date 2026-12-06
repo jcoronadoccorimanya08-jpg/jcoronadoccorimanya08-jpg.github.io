@@ -43,6 +43,7 @@ import jarvis  # noqa: E402
 import poderes  # noqa: E402
 
 PRUEBAS = []
+CERRAR_REAL = poderes.cerrar          # una prueba lo reemplaza; la de «stop» usa el de verdad
 
 
 def prueba(f):
@@ -1390,6 +1391,44 @@ def ordenes_del_celular_y_voz_para_el_celular():
         threading.Thread, puente.time.sleep = originales
         puente.ORDENES["activo"] = False
         eleven.unlink(missing_ok=True)
+
+@prueba
+def cerrar_ventanas_sin_perder_tus_pestanas():
+    v = [(1, "Rojo", "Chrome_WidgetWin_1"),                                   # la pantalla de Rojo: nunca
+         (2, "Rojo (no cierres esta ventana: minimizala)", "ConsoleWindowClass"),
+         (3, "Anemias - Ninja Nerd - YouTube - Google Chrome", "Chrome_WidgetWin_1"),
+         (4, "Documento1 - Word", "OpusApp"),
+         (5, "Descargas", "CabinetWClass"),
+         (6, "WhatsApp", "ApplicationFrameWindow")]
+    plan = poderes.plan_cerrar
+    assert plan("youtube", v) == [("pestana", 3)]                    # solo esa pestaña, no todo Chrome
+    assert plan("Word", v) == [("cerrar", 4)]
+    assert plan("el explorador de archivos", v) == [("cerrar", 5)]
+    assert plan("descargas", v) == [("cerrar", 5)]
+    assert plan("whatsapp", v) == [("cerrar", 6)]
+    assert plan("", v) == [("pestana", 3)]                           # «ciérralo»: la de adelante (no la de Rojo)
+    assert plan("eso", v, ultimo="Word") == [("cerrar", 4)]          # lo último que abrió Rojo
+    assert plan("la pestana", v[:2]) == [("nada", "No veo ninguna ventana para cerrar.")]
+    assert plan("chrome", v) == [("cerrar", 3)]                      # «cierra Chrome»: la ventana entera
+    assert plan("la musica", v) == [("musica",)]
+    assert plan("spotify", v)[0][0] == "nada"
+
+
+@prueba
+def stop_para_la_musica():
+    original = poderes.parar_musica
+    paradas = []
+    poderes.parar_musica = lambda: paradas.append(1) or "Listo, paré la música."
+    cerrar_antes, poderes.cerrar = poderes.cerrar, CERRAR_REAL
+    try:
+        for frase in ("Stop", "Rojo, stop", "Para", "Para la música", "Detén la música", "Basta", "Apaga la música",
+                      "Quita la música", "Cierra la música", "Ya basta por favor"):
+            r = poderes.ejecutar(frase)
+            assert r == "Listo, paré la música.", (frase, r)
+        assert len(paradas) == 10
+        assert poderes.ejecutar("Para qué sirve el hígado") != "Listo, paré la música."
+    finally:
+        poderes.parar_musica, poderes.cerrar = original, cerrar_antes
 
 # ---------------------------------------------------------------- correr
 if __name__ == "__main__":

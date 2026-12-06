@@ -423,7 +423,8 @@ def trocear(texto: str, largo=220):
 
 
 # ----------------------------------------------------------------- oído
-PISTA = "Conversación en español de Bolivia con Rojo, el asistente. Rojo, ¿qué hora es? Pon música, cierra eso, minimiza todo."
+PISTA = ("Conversación en español de Bolivia con Rojo, el asistente. Rojo, ¿qué hora es? Pon música, stop, "
+         "para la música, pausa, cierra eso, cierra la pestaña, minimiza todo.")
 VARIANTES_ROJO = {"rojo", "roja", "rojos", "rojito", "rocho", "roho", "rolo", "rojó"}
 
 

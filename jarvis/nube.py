@@ -19,7 +19,9 @@ HERRAMIENTAS = [
     {"type": "web_search_20260209", "name": "web_search", "max_uses": 3},
     {"name": "poner_musica", "description": "Pone una canción, artista o tipo de música en YouTube Music.",
      "input_schema": {"type": "object", "properties": {"que": {"type": "string"}}, "required": ["que"]}},
-    {"name": "controlar_musica", "description": "Pausa/continúa, pasa a la siguiente o vuelve a la anterior canción.",
+    {"name": "controlar_musica", "description": "Pausa/continúa, pasa a la siguiente o vuelve a la anterior canción. "
+                                                "Para PARAR la música («stop», «para la música») usa controlar_pc con "
+                                                "parar_musica.",
      "input_schema": {"type": "object", "properties": {
          "accion": {"type": "string", "enum": ["pausa", "siguiente", "anterior"]}}, "required": ["accion"]}},
     {"name": "volumen", "description": "Sube, baja o silencia el volumen de la laptop.",
@@ -63,7 +65,8 @@ HERRAMIENTAS = [
                                             "pausar_musica, siguiente_cancion, cancion_anterior, cerrar_lo_ultimo.",
      "input_schema": {"type": "object", "properties": {"accion": {"type": "string", "enum": [
          "minimizar_todo", "captura_pantalla", "bloquear", "subir_volumen", "bajar_volumen", "silenciar",
-         "pausar_musica", "siguiente_cancion", "cancion_anterior", "cerrar_lo_ultimo"]}}, "required": ["accion"]}},
+         "pausar_musica", "parar_musica", "siguiente_cancion", "cancion_anterior", "cerrar_lo_ultimo"]}},
+         "required": ["accion"]}},
     {"name": "whatsapp", "description": "Deja un mensaje de WhatsApp escrito para un contacto (NO lo envía). "
                                         "Después el usuario dice «envíalo».",
      "input_schema": {"type": "object", "properties": {"para": {"type": "string", "description": "a quién: mamá, Juan..."},
