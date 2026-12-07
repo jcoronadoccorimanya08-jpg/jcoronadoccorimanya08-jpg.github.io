@@ -21,7 +21,7 @@ const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "
   "noviembre", "diciembre"];
 const APPS = [["val q", "val-quirurgico/", "Val Q"], ["val quirurgico", "val-quirurgico/", "Val Q"],
   ["valq", "val-quirurgico/", "Val Q"], ["bitacora", "Bitacora/", "Bitácora"], ["billeflash", "BilleFlash/", "BilleFlash"],
-  ["bille flash", "BilleFlash/", "BilleFlash"], ["mi diario", "diario/", "Mi Diario"], ["diario", "diario/", "Mi Diario"],
+  ["bille flash", "BilleFlash/", "BilleFlash"],
   ["focus flow", "focus-flow/", "Focus Flow"], ["focus", "focus-flow/", "Focus Flow"], ["pomodoro", "focus-flow/", "Focus Flow"]];
 const ESTACIONES = { cochabamba: "SLCB", "santa cruz": "SLVR", "la paz": "SLLP", "el alto": "SLLP", sucre: "SLAL",
   tarija: "SLTJ", oruro: "SLOR", potosi: "SLPO", lima: "SPJC", arequipa: "SPQU", cusco: "SPZO", trujillo: "SPRU" };
@@ -1001,7 +1001,7 @@ function musica(que) {
 function abrirApp(cual) {
   const t = limpiar(cual);
   const app = APPS.find(([clave]) => t.includes(clave));
-  if (!app) return "No conozco esa app. Tengo Val Q, Bitácora, BilleFlash, Mi Diario y Focus Flow.";
+  if (!app) return "No conozco esa app. Tengo Val Q, Bitácora, BilleFlash y Focus Flow.";
   ofrecerEnlace(new URL(app[1], RAIZ).href, `Abrir ${app[2]}`);
   return `Abriendo ${app[2]}.`;
 }
@@ -1059,7 +1059,7 @@ const HERRAMIENTAS = [
   funcion("whatsapp", "Deja listo un mensaje de WhatsApp para un contacto guardado o un número; la persona lo envía.", { para: TEXTO, mensaje: TEXTO }, ["para", "mensaje"]),
   funcion("guardar_contacto", "Guarda el número de WhatsApp de un contacto.", { nombre: TEXTO, numero: TEXTO }, ["nombre", "numero"]),
   funcion("poner_musica", "Abre YouTube Music con lo que pide.", { que: TEXTO }, ["que"]),
-  funcion("abrir_app", "Abre una de sus apps: Val Q, Bitácora, BilleFlash, Mi Diario o Focus Flow.", { cual: TEXTO }, ["cual"]),
+  funcion("abrir_app", "Abre una de sus apps: Val Q, Bitácora, BilleFlash o Focus Flow.", { cual: TEXTO }, ["cual"]),
   funcion("clima", "El clima de una ciudad (ahora, y con detalle el pronóstico).", { lugar: TEXTO, detalle: { type: "boolean" } }, ["lugar"]),
   funcion("buscar_en_internet", "Busca en internet datos actuales: noticias, precios, resultados, horarios.", { consulta: TEXTO }, ["consulta"]),
   funcion("tabla", "Crea una hoja de cálculo de Google con columnas (y filas si corresponde) y la abre.", {
