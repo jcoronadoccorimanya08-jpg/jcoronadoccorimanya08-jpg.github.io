@@ -2,8 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Solo para el recordatorio de las 22:30 (sin internet): mostrar la notificación a su hora
-         y volver a programarla si reinicias el teléfono. -->
+    <!-- Solo para los avisos locales (sin internet): la mañana, el cierre de la noche, a la cama, los pagos y el fin
+         de una sesión de Focus Flow. Mostrarlos a su hora y volver a programarlos si reinicias el teléfono. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission
@@ -78,20 +78,6 @@
         </activity>
 
         <activity
-            android:name=".DiarioActivity"
-            android:exported="true"
-            android:icon="@mipmap/ic_diario"
-            android:label="Mi Diario"
-            android:launchMode="singleTask"
-            android:taskAffinity=".diario"
-            android:theme="@style/Theme.Rachas.Launcher">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-
-        <activity
             android:name=".FocusActivity"
             android:exported="true"
             android:icon="@mipmap/ic_focus"
@@ -110,12 +96,12 @@
             android:name="androidx.browser.customtabs.PostMessageService"
             android:exported="true" />
 
-        <!-- Cambia el widget de día a medianoche, lo despierta a las 21:00 y lanza el recordatorio de las 22:30. -->
+        <!-- El aviso del fin de una sesión de Focus Flow. -->
         <receiver
             android:name=".FocusAlarmReceiver"
             android:exported="false" />
 
-        <!-- Avisos de la mañana, de la noche, de ir a la cama y de los pagos de mañana (3.13). -->
+        <!-- Avisos de la mañana, del cierre de la noche, de ir a la cama y de los pagos de mañana. -->
         <receiver
             android:name=".AvisoReceiver"
             android:exported="false" />
@@ -137,6 +123,7 @@
             </intent-filter>
         </activity>
 
+        <!-- Cambia los widgets de día a medianoche y los despierta a las 21:00 (también al reiniciar o actualizar). -->
         <receiver
             android:name=".TickReceiver"
             android:exported="false">
@@ -184,18 +171,6 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_billeflash_info" />
-        </receiver>
-        <receiver
-            android:name=".DiarioWidget"
-            android:exported="false"
-            android:label="@string/widget_diario">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="android.appwidget.action.APPWIDGET_OPTIONS_CHANGED" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_diario_info" />
         </receiver>
         <receiver
             android:name=".FocusWidget"

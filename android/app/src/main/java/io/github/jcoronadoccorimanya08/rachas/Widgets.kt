@@ -30,12 +30,14 @@ data class Palette(
     val bg: Int,
     /** Caída de hoy en un hábito. */
     val fail: Int = 0xFFEE6F5B.toInt(),
-    /** Color de cada hábito de Bitácora, el mismo de la app (tokens --h1 … --h6 del tema oscuro). */
+    /** Color de cada hábito de Bitácora, el mismo de la app (tokens --h1 … --h10 del tema oscuro). */
     val habits: IntArray = HABIT_COLORS,
 )
 
+// 3.14: hasta 10 hábitos (Bitácora 2.12). Los 4 nuevos no se parecen a los de antes ni al rojo de la caída.
 private val HABIT_COLORS = intArrayOf(
     0xFF5AB6FF.toInt(), 0xFFFFB547.toInt(), 0xFFB69CFF.toInt(), 0xFFFF8AC4.toInt(), 0xFFB8E65A.toInt(), 0xFF4FD1C5.toInt(),
+    0xFFE879F9.toInt(), 0xFF5FD068.toInt(), 0xFFC3CCC9.toInt(), 0xFFF2D03B.toInt(),
 )
 
 object Palettes {
@@ -103,7 +105,6 @@ object WidgetRenderer {
         val target = when (appKey) {
             "valq" -> ValQActivity::class.java
             "billeflash" -> BilleFlashActivity::class.java
-            "midiario" -> DiarioActivity::class.java
             "focusflow" -> FocusActivity::class.java
             else -> BitacoraActivity::class.java
         }
@@ -112,7 +113,6 @@ object WidgetRenderer {
         val code = when {
             appKey == "valq" -> 1
             appKey == "billeflash" -> 4
-            appKey == "midiario" -> 5
             appKey == "focusflow" -> 6
             urge -> 3
             else -> 2
@@ -122,7 +122,6 @@ object WidgetRenderer {
 
     fun render(context: Context, appKey: String, widthDp: Int, heightDp: Int, now: ZonedDateTime = ZonedDateTime.now(LA_PAZ)): RemoteViews {
         if (appKey == "billeflash") return renderBilleFlash(context, widthDp, heightDp, now)
-        if (appKey == "midiario") return renderDiario(context, widthDp, heightDp, now)
         if (appKey == "focusflow") return renderFocus(context, widthDp, heightDp, now)
         val valq = appKey == "valq"
         val views = RemoteViews(context.packageName, if (valq) R.layout.widget_valq else R.layout.widget_bitacora)
@@ -175,7 +174,7 @@ object WidgetRenderer {
         return views
     }
 
-    /** BilleFlash y Mi Diario cambian de día a las 00:00, como el calendario. */
+    /** BilleFlash y Focus Flow cambian de día a las 00:00, como el calendario. */
     const val BF_DAY_START = 0
 
     fun billeFlashDay(now: ZonedDateTime): LocalDate = now.minusHours(BF_DAY_START.toLong()).toLocalDate()
@@ -245,54 +244,6 @@ object WidgetRenderer {
                 else -> "BilleFlash: racha de ${f!!.streak} noches. Hoy gastaste ${f.spent?.let { Texts.money(it, cur) } ?: "—"} de ${f.limit?.let { Texts.money(it, cur) } ?: "—"}."
             },
         )
-        return views
-    }
-
-    /** Mi Diario: racha, tu semana, tus caritas y la pregunta del día. Nunca lo que escribiste. */
-    private fun renderDiario(context: Context, widthDp: Int, heightDp: Int, now: ZonedDateTime): RemoteViews {
-        val key = "midiario"
-        val views = RemoteViews(context.packageName, R.layout.widget_diario)
-        views.setOnClickPendingIntent(android.R.id.background, open(context, key, urge = false))
-        views.setOnClickPendingIntent(R.id.urge, open(context, key, urge = false))
-        val today = billeFlashDay(now)
-        val payload = WidgetStore.load(context, key)?.takeIf { it.app == key }
-        val shown = Model.pick(payload, today)
-        val f = shown.frame
-        val p = Palettes.of(key, payload?.accent ?: "verde")
-        val active = shown.mode == Mode.ACTIVE && f != null
-        val closed = active && f!!.closedPct != null
-        val evening = active && !closed && (now.hour >= EVENING_HOUR || now.hour < BF_DAY_START)
-        views.setViewVisibility(R.id.glow, if (active && (f!!.streak >= 7 || closed)) View.VISIBLE else View.GONE)
-        views.setInt(R.id.glow, "setColorFilter", p.accent)
-        views.setViewVisibility(R.id.outline, if (evening) View.VISIBLE else View.GONE)
-        views.setInt(R.id.outline, "setColorFilter", p.accent)
-        views.setImageViewResource(R.id.flame, if (active && f!!.streak > 0) R.drawable.ic_flame else R.drawable.ic_flame_off)
-        views.setTextViewText(R.id.streak, if (active) bigNumber(f!!.streak, if (f.streak == 1) "día" else "días", p) else "Mi Diario")
-        views.setTextColor(R.id.streak, p.text)
-        views.setViewVisibility(R.id.chip, View.GONE)
-        val ago = f?.yearAgoMood
-        views.setTextViewText(R.id.savings, if (active && ago != null) "📖 Hace un año escribiste" else "")
-        views.setTextColor(R.id.savings, p.accent)
-        val diag = if (shown.mode == Mode.EMPTY || shown.mode == Mode.STALE) Diag.text(context, key) else null
-        views.setTextViewText(R.id.day, diag ?: if (active) "Día ${f!!.dayNumber}" else "")
-        views.setTextColor(R.id.day, p.muted)
-        views.setTextColor(R.id.urge, p.accent)
-        val chartW = (widthDp - 28).coerceAtLeast(160).toFloat()
-        val chartH = (heightDp - 104).coerceAtLeast(44).toFloat()
-        views.setImageViewBitmap(R.id.chart, Chart.drawDiario(context, shown, chartW, chartH, p, today))
-        val (line, strong) = when (shown.mode) {
-            Mode.EMPTY -> "Toca y desbloquea tu diario" to false
-            Mode.STALE -> "Toca para ponerte al día" to false
-            else -> when {
-                !active -> "" to false
-                closed -> "Día escrito · ${f!!.closedPct} % ✓" to false
-                evening -> "Escribe tu día antes de dormir" to true
-                else -> "Hoy todavía no escribes" to false
-            }
-        }
-        views.setTextViewText(R.id.line, line)
-        views.setTextColor(R.id.line, if (strong) p.accent else p.muted)
-        views.setContentDescription(android.R.id.background, if (active) "Mi Diario: racha de ${f!!.streak} días.${if (closed) " Hoy ya escribiste." else ""}" else "Mi Diario: abre la app desde Rachas.")
         return views
     }
 
@@ -457,7 +408,7 @@ object WidgetRenderer {
     }
 
     /** La línea junto a «SOS». El segundo valor dice si va en el color de la app. */
-    private fun bitacoraLine(shown: Shown, evening: Boolean): Pair<String, Boolean> {
+    internal fun bitacoraLine(shown: Shown, evening: Boolean): Pair<String, Boolean> {
         val f = shown.frame
         return when (shown.mode) {
             Mode.EMPTY -> "Toca y desbloquea Bitácora" to false
@@ -466,9 +417,10 @@ object WidgetRenderer {
             Mode.FINISHED -> "¡Ciclo completo!" to true
             Mode.ACTIVE -> when {
                 evening -> "Marca tu día antes de dormir" to true
-                f!!.nextStep == null -> "Llegaste al último escalón" to false
-                f.nextStep <= 0 -> "¡Escalón hoy!" to true
-                else -> "Tu ${if (f.nextKind == "premio") "premio" else "cofre"} en ${Texts.days(f.nextStep)}" to false
+                // 3.14: sin premios ni cofres (viven en Val Q desde Bitácora 2.12): solo tu próxima meta de racha.
+                f!!.nextStep == null -> "¡Llegaste a la meta del ciclo!" to true
+                f.nextStep <= 0 -> "¡Meta de ${Texts.days(f.streak)} hoy!" to true
+                else -> "Meta: ${Texts.days(f.streak + f.nextStep)} · faltan ${f.nextStep}" to false
             }
         }
     }
@@ -510,12 +462,6 @@ class ValQWidget : RachasWidgetProvider("valq") {
     }
 }
 
-class DiarioWidget : RachasWidgetProvider("midiario") {
-    companion object {
-        fun updateAll(context: Context) = Widgets.updateAll(context, "midiario")
-    }
-}
-
 class FocusWidget : RachasWidgetProvider("focusflow") {
     companion object {
         fun updateAll(context: Context) = Widgets.updateAll(context, "focusflow")
@@ -538,7 +484,6 @@ object Widgets {
     private fun provider(appKey: String): Class<*> = when (appKey) {
         "valq" -> ValQWidget::class.java
         "billeflash" -> BilleFlashWidget::class.java
-        "midiario" -> DiarioWidget::class.java
         "focusflow" -> FocusWidget::class.java
         else -> BitacoraWidget::class.java
     }
@@ -546,7 +491,6 @@ object Widgets {
     private fun layout(appKey: String): Int = when (appKey) {
         "valq" -> R.layout.widget_valq
         "billeflash" -> R.layout.widget_billeflash
-        "midiario" -> R.layout.widget_diario
         "focusflow" -> R.layout.widget_focus
         else -> R.layout.widget_bitacora
     }
@@ -557,7 +501,7 @@ object Widgets {
         IntArray(0)
     }
 
-    fun hasAny(context: Context) = listOf("valq", "bitacora", "billeflash", "midiario", "focusflow").any { ids(context, it).isNotEmpty() } || Todo.ids(context).isNotEmpty()
+    fun hasAny(context: Context) = listOf("valq", "bitacora", "billeflash", "focusflow").any { ids(context, it).isNotEmpty() } || Todo.ids(context).isNotEmpty()
 
     /** Tamaño del widget en dp (en vertical: ancho mínimo y alto máximo). */
     private fun sizeDp(manager: AppWidgetManager, id: Int): Pair<Int, Int> {

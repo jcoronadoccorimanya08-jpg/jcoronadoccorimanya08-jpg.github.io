@@ -76,6 +76,38 @@ class AvisosSuenoTest {
         assertFalse(Avisos.handle(ctx, "bitacora", """{"v":1,"app":"bitacora","kind":"avisos"}"""))
     }
 
+    /** 3.14: a las 22:00 «Cierre de la noche» (sin el recordatorio de las 22:30) y a las 23:30 «A la cama». */
+    @Test
+    fun cierreDeLaNocheALas22YCamaALas2330() {
+        assertEquals(LocalTime.of(22, 0), Avisos.DEFAULT.night)
+        assertEquals(LocalTime.of(23, 30), Avisos.DEFAULT.bed)
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        // Sin datos de las apps: la rutina y lo que falta anotar, con el botón de Val Q.
+        Avisos.fire(ctx, Avisos.ACTION_NIGHT, at("2026-11-29T22:00:00"))
+        val nm = shadowOf(ctx.getSystemService(NotificationManager::class.java))
+        val n = nm.allNotifications.firstOrNull { it.extras.getString("android.title") == "🌙 Cierre de la noche" }
+        assertNotNull(n)
+        val text = n!!.extras.getCharSequence("android.bigText").toString()
+        assertTrue(text, text.startsWith(Avisos.NIGHT_ROUTINE))
+        assertTrue(text, text.contains("Val Q") && text.contains("Bitácora"))
+        assertFalse(text, text.contains("Diario:"))
+        assertEquals(listOf("Val Q", "Bitácora"), n.actions.map { it.title.toString() })
+        // En la pantalla de bloqueo solo dice «Es hora».
+        assertEquals("Es hora 🌙", n.publicVersion.extras.getString("android.title"))
+        assertEquals(android.app.Notification.VISIBILITY_PRIVATE, n.visibility)
+        // A la cama: con la hora de levantarte.
+        Avisos.fire(ctx, Avisos.ACTION_BED, at("2026-11-29T23:30:00"))
+        val bed = nm.allNotifications.firstOrNull { it.extras.getString("android.title") == "😴 A la cama" }
+        assertNotNull(bed)
+        assertEquals("Es hora 😴", bed!!.publicVersion.extras.getString("android.title"))
+        // El canal viejo del recordatorio de las 22:30 se borra al actualizar.
+        ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(
+            android.app.NotificationChannel("recordatorio", "Recordatorio", NotificationManager.IMPORTANCE_DEFAULT),
+        )
+        Ticker.scheduleAll(ctx)
+        assertNull(ctx.getSystemService(NotificationManager::class.java).getNotificationChannel("recordatorio"))
+    }
+
     // ------------------------------------------------------------ Sueño (datos de ejemplo)
 
     private fun ev(t: String, on: Boolean) = Sueno.Event(ms(t), on)
@@ -131,7 +163,8 @@ class AvisosSuenoTest {
     @Test
     fun todoEnUnoSinDatosPideAbrirCadaApp() {
         val rows = Todo.rows(ctx, LocalDate.parse("2026-11-29"))
-        assertEquals(listOf("valq", "bitacora", "billeflash", "focusflow", "midiario"), rows.map { it.app })
+        // 3.14: sin Mi Diario.
+        assertEquals(listOf("valq", "bitacora", "billeflash", "focusflow"), rows.map { it.app })
         assertTrue(rows.all { it.value == "Ábrela desde Rachas" })
         assertNotNull(Todo.render(ctx, at("2026-11-29T10:00:00")))
     }

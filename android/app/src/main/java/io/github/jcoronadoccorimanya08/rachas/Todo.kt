@@ -11,13 +11,13 @@ import java.time.ZonedDateTime
 
 /**
  * «Todo en uno» (3.13): una fila por app con lo de hoy. Usa los mismos resúmenes que los otros widgets (solo lo
- * que cada app ya manda): Bitácora solo números, Mi Diario nunca lo que escribes y BilleFlash sin montos en modo
- * discreto. Cada fila abre su app.
+ * que cada app ya manda): Bitácora solo números y BilleFlash sin montos en modo discreto. Cada fila abre su app.
+ * Desde la 3.14 ya no tiene la fila de Mi Diario (la app se quitó).
  */
 object Todo {
     data class Row(val app: String, val value: String, val done: Boolean)
 
-    private val ORDER = listOf("valq", "bitacora", "billeflash", "focusflow", "midiario")
+    private val ORDER = listOf("valq", "bitacora", "billeflash", "focusflow")
 
     private fun waiting(s: Shown, app: String): Row? = when (s.mode) {
         Mode.EMPTY -> Row(app, "Ábrela desde Rachas", false)
@@ -55,30 +55,23 @@ object Todo {
         Row("focusflow", "${Texts.minutes(min)}${f.treeLabel?.let { " · ${it.lowercase()}" } ?: ""}${if (ok) " ✓" else ""}", ok)
     }
 
-    fun diario(s: Shown): Row = waiting(s, "midiario") ?: s.frame!!.let { f ->
-        val done = f.closedPct != null
-        Row("midiario", "racha ${Texts.days(f.streak)} · ${if (done) "escrito ✓" else "escribe hoy"}", done)
-    }
-
     fun rows(context: Context, today: LocalDate): List<Row> {
         fun shown(app: String) = Model.pick(WidgetStore.load(context, app)?.takeIf { it.app == app && !it.test }, today)
-        return listOf(valq(shown("valq")), bitacora(shown("bitacora")), billeflash(shown("billeflash")), focus(shown("focusflow")), diario(shown("midiario")))
+        return listOf(valq(shown("valq")), bitacora(shown("bitacora")), billeflash(shown("billeflash")), focus(shown("focusflow")))
     }
 
     private fun rowId(app: String) = when (app) {
         "valq" -> R.id.todo_row_valq
         "bitacora" -> R.id.todo_row_bitacora
         "billeflash" -> R.id.todo_row_billeflash
-        "focusflow" -> R.id.todo_row_focusflow
-        else -> R.id.todo_row_midiario
+        else -> R.id.todo_row_focusflow
     }
 
     private fun valId(app: String) = when (app) {
         "valq" -> R.id.todo_val_valq
         "bitacora" -> R.id.todo_val_bitacora
         "billeflash" -> R.id.todo_val_billeflash
-        "focusflow" -> R.id.todo_val_focusflow
-        else -> R.id.todo_val_midiario
+        else -> R.id.todo_val_focusflow
     }
 
     fun render(context: Context, now: ZonedDateTime = ZonedDateTime.now(LA_PAZ)): RemoteViews {
@@ -100,7 +93,7 @@ object Todo {
     }
 
     init {
-        check(ORDER.size == 5)
+        check(ORDER.size == 4)
     }
 }
 

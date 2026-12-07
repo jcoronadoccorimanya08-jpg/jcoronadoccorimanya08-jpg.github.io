@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.jcoronadoccorimanya08.rachas"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "3.13"
+        versionCode = 17
+        versionName = "3.14"
     }
 
     signingConfigs {

@@ -70,12 +70,6 @@ data class Frame(
     val antojos: Double? = null,
     /** BilleFlash: tu meta principal (% siempre; nombre y montos solo sin modo discreto). */
     val saveGoal: GoalLine? = null,
-    /** Mi Diario: tu ánimo de los últimos 7 días (0 si no pusiste). */
-    val moods: List<Int> = emptyList(),
-    /** Mi Diario: la pregunta del día. */
-    val prompt: String? = null,
-    /** Mi Diario: «hace un año hoy» (solo la carita; 0 si no pusiste). */
-    val yearAgoMood: Int? = null,
     /** Focus Flow: minutos estudiados hoy y la meta (en minutos). */
     val focusMin: Int? = null,
     val focusGoal: Int? = null,
@@ -101,8 +95,6 @@ data class Payload(
     val discreet: Boolean = false,
     /** BilleFlash: moneda principal («BOB» o «PEN»). */
     val cur: String = "BOB",
-    /** BilleFlash: hora del aviso de la noche («HH:MM»). */
-    val remindAt: String? = null,
 )
 
 enum class Mode {
@@ -137,7 +129,7 @@ object Model {
             o.optJSONArray("ahead")?.let { arr ->
                 for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { f -> frame(f)?.let { frames.add(it) } }
             }
-            Payload(o.optString("app"), o.optString("accent", "verde"), o.optBoolean("test", false), frames, o.optBoolean("discreet", false), if (o.optString("cur") == "PEN") "PEN" else "BOB", o.optString("remindAt").takeIf { Regex("^([01]\\d|2[0-3]):[0-5]\\d$").matches(it) })
+            Payload(o.optString("app"), o.optString("accent", "verde"), o.optBoolean("test", false), frames, o.optBoolean("discreet", false), if (o.optString("cur") == "PEN") "PEN" else "BOB")
         } catch (_: Exception) {
             null
         }
@@ -214,9 +206,6 @@ object Model {
             urgent = o.optString("urgent").takeIf { it.isNotBlank() && it != "null" && !o.isNull("urgent") }?.take(40),
             closedPct = int(o, "closedPct")?.coerceIn(0, 100),
             antojos = dbl(o, "antojos"),
-            moods = o.optJSONArray("moods")?.let { arr -> (0 until arr.length()).map { i -> arr.optJSONObject(i)?.optInt("m")?.coerceIn(0, 5) ?: 0 } } ?: emptyList(),
-            prompt = o.optString("prompt").takeIf { it.isNotBlank() && !o.isNull("prompt") }?.take(90),
-            yearAgoMood = o.optJSONObject("yearAgo")?.optInt("m")?.coerceIn(0, 5),
             focusMin = int(o, "focusMin")?.coerceAtLeast(0),
             focusGoal = int(o, "focusGoal")?.coerceAtLeast(1),
             treeStage = o.optInt("treeStage").coerceIn(0, 5),

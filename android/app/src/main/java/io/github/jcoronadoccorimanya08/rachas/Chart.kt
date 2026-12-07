@@ -26,7 +26,11 @@ import kotlin.math.sin
 object Chart {
     private val INITIALS = arrayOf("L", "M", "M", "J", "V", "S", "D")
     private const val MAX_PIXELS = 1_500_000f
-    private const val MAX_HABITS = 6
+    /** Bitácora 2.12: hasta 10 hábitos. Con más de 6 van en dos columnas. */
+    private const val MAX_HABITS = 10
+    private const val ONE_COLUMN = 6
+    /** Val Q 3.14: un núcleo de 7 o más hábitos que no entra con sus nombres va en modo compacto. */
+    private const val COMPACT_FROM = 7
     private val BOLD: Typeface = Typeface.DEFAULT_BOLD
     private val MEDIUM: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
 
@@ -272,56 +276,6 @@ object Chart {
         }
     }
 
-    // ---------------------------------------------------------------- Mi Diario
-
-    /** Tus días escritos (la semana) a la izquierda y la pregunta del día, grande, a la derecha. Sin caritas. */
-    fun drawDiario(context: Context, shown: Shown, wDp: Float, hDp: Float, p: Palette, today: LocalDate): Bitmap {
-        val (bmp, d) = bitmap(context, wDp, hDp)
-        val c = Canvas(bmp)
-        val w = bmp.width.toFloat()
-        val h = bmp.height.toFloat()
-        val f = shown.frame
-        drawWeek(c, columns(if (shown.mode == Mode.STALE) null else f, today), d, w * 0.5f, 2 * d, h - d, null, p, d)
-        val q = f?.prompt ?: return bmp
-        val left = w * 0.56f
-        val right = w - d
-        val label = paint(p.muted).apply { textSize = 11f * d; typeface = MEDIUM }
-        // La pregunta lo más grande posible que entre en 4 renglones.
-        var size = 17f * d
-        var lines: List<String>
-        val qp = paint(p.text).apply { typeface = BOLD }
-        while (true) {
-            qp.textSize = size
-            lines = wrap(q, qp, right - left)
-            val block = label.textSize + 6 * d + lines.size * size * 1.25f
-            if ((lines.size <= 4 && block <= h - 4 * d) || size <= 10f * d) break
-            size -= 1f * d
-        }
-        val block = label.textSize + 6 * d + lines.size * size * 1.25f
-        var y = (h - block) / 2f + label.textSize
-        c.drawText("Pregunta del día", left, y, label)
-        y += 6 * d + size
-        for (ln in lines.take(4)) {
-            c.drawText(ln, left, y, qp)
-            y += size * 1.25f
-        }
-        return bmp
-    }
-
-    private fun wrap(text: String, paint: Paint, max: Float): List<String> {
-        val out = ArrayList<String>()
-        var cur = ""
-        for (wd in text.split(" ")) {
-            val t = if (cur.isEmpty()) wd else "$cur $wd"
-            if (paint.measureText(t) <= max || cur.isEmpty()) cur = t else {
-                out.add(cur)
-                cur = wd
-            }
-        }
-        if (cur.isNotEmpty()) out.add(cur)
-        return out
-    }
-
     // ---------------------------------------------------------------- Bitácora
 
     fun drawBitacora(context: Context, shown: Shown, wDp: Float, hDp: Float, p: Palette, today: LocalDate): Bitmap {
@@ -332,18 +286,28 @@ object Chart {
         val habits = shown.frame?.habits.orEmpty().take(MAX_HABITS)
         val withHabits = habits.isNotEmpty() && (shown.mode == Mode.ACTIVE || shown.mode == Mode.FINISHED)
         // Con hábitos: la semana a la izquierda y cada hábito a la derecha (por color y orden, sin nombres).
-        val weekRight = if (withHabits) w * 0.56f else w - d
+        // Con más de 6 (3.14), los hábitos van en dos columnas y la semana se angosta un poco.
+        val twoCols = withHabits && habits.size > ONE_COLUMN
+        val weekRight = if (!withHabits) w - d else if (twoCols) w * 0.46f else w * 0.56f
         drawWeek(c, columns(if (shown.mode == Mode.STALE) null else shown.frame, today), d, weekRight, 2 * d, h - d, null, p, d)
-        if (withHabits) drawHabits(c, habits, w * 0.61f, w - d, 2 * d, h - d, p, d)
+        if (withHabits && !twoCols) drawHabits(c, habits, 0, habits.size, w * 0.61f, w - d, 2 * d, h - d, p, d)
+        if (twoCols) {
+            val rows = (habits.size + 1) / 2
+            val left = w * 0.5f
+            val mid = left + (w - d - left) / 2f
+            drawHabits(c, habits.take(rows), 0, rows, left, mid - 4 * d, 2 * d, h - d, p, d)
+            drawHabits(c, habits.drop(rows), rows, rows, mid + 4 * d, w - d, 2 * d, h - d, p, d)
+        }
         return bmp
     }
 
     /**
      * Cada hábito en una fila: el punto de su color (lleno si hoy está en «ok», rojo si hoy cayó, vacío si falta),
-     * una barra con su % de días limpios y sus días seguidos a la derecha.
+     * una barra con su % de días limpios y sus días seguidos a la derecha. `first` es el lugar del primero (para su
+     * color) y `slots` cuántas filas caben en la columna (así dos columnas quedan alineadas).
      */
-    private fun drawHabits(c: Canvas, habits: List<HabitLine>, left: Float, right: Float, top: Float, bottom: Float, p: Palette, d: Float) {
-        val n = habits.size
+    private fun drawHabits(c: Canvas, habits: List<HabitLine>, first: Int, slots: Int, left: Float, right: Float, top: Float, bottom: Float, p: Palette, d: Float) {
+        val n = max(1, slots)
         val rowH = min((bottom - top) / n, 17f * d)
         val y0 = top + ((bottom - top) - rowH * n) / 2f
         val r = min(4.2f * d, rowH * 0.3f)
@@ -355,7 +319,7 @@ object Chart {
         val barH = min(5f * d, rowH * 0.32f)
         habits.forEachIndexed { i, hb ->
             val cy = y0 + rowH * i + rowH / 2f
-            val color = p.habits[i % p.habits.size]
+            val color = p.habits[(first + i) % p.habits.size]
             val cx = left + r
             when (hb.today) {
                 1 -> c.drawCircle(cx, cy, r, paint(color))
@@ -449,6 +413,7 @@ object Chart {
     /**
      * El núcleo de hoy en una fila: cada hábito con su marca y su nombre completo, repartidos a lo ancho.
      * Si no entran (por ejemplo, con 5 hábitos), la letra se achica un poco; solo si aun así no entran, se cortan.
+     * Con un núcleo largo (3.14: 9 hábitos, más los del fin de semana) que no entra, va en modo compacto.
      */
     private fun drawCore(c: Canvas, core: List<Core>, left: Float, right: Float, cy: Float, active: Boolean, p: Palette, d: Float) {
         val n = core.size
@@ -471,6 +436,10 @@ object Chart {
                 break
             }
         }
+        if (!fits && n >= COMPACT_FROM) {
+            drawCoreCompact(c, core, left, right, cy, active, p, d)
+            return
+        }
         label.textSize = chosen.first * d
         val r = chosen.second * d
         val gap = chosen.third * d
@@ -485,6 +454,48 @@ object Chart {
             val text = if (fits) item.name else fit(item.name, label, slot - 2 * r - gap - 3 * d)
             c.drawText(text, start + 2 * r + gap, cy + label.textSize * 0.35f, label)
             x0 += widths[i] + space
+        }
+    }
+
+    /**
+     * Núcleo largo en modo compacto: primero la marca y «hechos/total» (solo lo que cuenta hoy) y después solo lo
+     * que te falta, con su nombre completo, hasta donde entre; el resto va como «+N». Si ya está todo,
+     * «¡Núcleo completo!». Así nunca se ven nombres cortados a la mitad.
+     */
+    private fun drawCoreCompact(c: Canvas, core: List<Core>, left: Float, right: Float, cy: Float, active: Boolean, p: Palette, d: Float) {
+        val counted = core.filter { it.counts }
+        val done = if (active) counted.count { it.done } else 0
+        val pending = counted.filter { !(active && it.done) }
+        val r = 5.6f * d
+        val gap = 3f * d
+        val sep = 7f * d
+        val bold = paint(p.text).apply { typeface = BOLD; textSize = 10f * d }
+        val label = paint(p.muted).apply { typeface = MEDIUM; textSize = 9.5f * d }
+        val more = paint(p.muted).apply { typeface = BOLD; textSize = 9.5f * d }
+        fun base(t: Paint) = cy + t.textSize * 0.35f
+        var x = left
+        drawMark(c, x + r, cy, r, d, if (done > 0) 2 else 1, p)
+        x += 2 * r + gap
+        val sum = "$done/${counted.size}"
+        c.drawText(sum, x, base(bold), bold)
+        x += bold.measureText(sum) + sep + 2 * d
+        if (counted.isNotEmpty() && pending.isEmpty()) {
+            val ok = paint(p.accent).apply { typeface = BOLD; textSize = 9.5f * d }
+            c.drawText(fit("¡Núcleo completo!", ok, right - x), x, base(ok), ok)
+            return
+        }
+        pending.forEachIndexed { i, item ->
+            val w = 2 * r + gap + label.measureText(item.name)
+            val after = pending.size - i - 1
+            val reserve = if (after > 0) sep + more.measureText("+$after") else 0f
+            if (x + w + reserve > right) {
+                val plus = "+${pending.size - i}"
+                if (x + more.measureText(plus) <= right) c.drawText(plus, x, base(more), more)
+                return
+            }
+            drawMark(c, x + r, cy, r, d, 1, p)
+            c.drawText(item.name, x + 2 * r + gap, base(label), label)
+            x += w + sep
         }
     }
 

@@ -128,7 +128,7 @@
                 android:ellipsize="end"
                 android:gravity="end"
                 android:maxLines="1"
-                android:text="Toca y desbloquea tu diario"
+                android:text="Toca y abre Focus Flow"
                 android:textColor="#FF94A49F"
                 android:textSize="12sp" />
         </LinearLayout>

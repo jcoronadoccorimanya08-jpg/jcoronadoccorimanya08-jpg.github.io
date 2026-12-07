@@ -20,9 +20,12 @@ import java.time.ZonedDateTime
 /**
  * Avisos del celular (3.13), todos locales y sin internet:
  * - ☀️ Mañana (06:05): suena como alarma y se repite hasta que lo toques (máx. 5 min). Abre Val Q en tu rutina.
- * - 🌙 Rutina de la noche (23:00) y 😴 A la cama (23:30): avisos normales.
+ * - 🌙 Cierre de la noche (22:00, desde la 3.14; antes «Rutina de la noche» a las 23:00): tu rutina de la noche y lo
+ *   que falta anotar hoy en Val Q, Bitácora y BilleFlash (reemplaza al recordatorio de las 22:30).
+ * - 😴 A la cama (23:30).
  * - 💸 La noche antes de un pago fijo (20:00): en la pantalla de bloqueo solo dice «Mañana tienes un pago».
- * Las horas las eliges en Val Q (Ajustes) y los pagos los manda BilleFlash. Ninguno muestra nombres de hábitos.
+ * Las horas las eliges en Val Q (Ajustes) y los pagos los manda BilleFlash. Ninguno muestra nombres de hábitos, y en
+ * la pantalla de bloqueo los de la noche solo dicen «Es hora».
  */
 object Avisos {
     const val ACTION_MORNING = "io.github.jcoronadoccorimanya08.rachas.AVISO_MANANA"
@@ -40,10 +43,13 @@ object Avisos {
     private const val ID_PAY = 2000
     val PAY_TIME: LocalTime = LocalTime.of(20, 0)
 
-    /** Horas de cada aviso (null = apagado). Sin dato de Val Q: 06:05, 23:00 y 23:30. */
+    /** Horas de cada aviso (null = apagado). Sin dato de Val Q: 06:05, 22:00 y 23:30. */
     data class Times(val morning: LocalTime?, val night: LocalTime?, val bed: LocalTime?)
 
-    val DEFAULT = Times(LocalTime.of(6, 5), LocalTime.of(23, 0), LocalTime.of(23, 30))
+    val DEFAULT = Times(LocalTime.of(6, 5), LocalTime.of(22, 0), LocalTime.of(23, 30))
+
+    /** La rutina de la noche de Val Q (3.14), en corto. Sin datos de la persona. */
+    const val NIGHT_ROUTINE = "Diario del día, pendientes al calendario, mochila y ropa lista, y repasa una materia."
 
     /** Un pago fijo: cuándo vence, su nombre corto y el monto (null en modo discreto). */
     data class Pay(val due: LocalDate, val name: String, val amount: String?)
@@ -51,7 +57,7 @@ object Avisos {
     private fun time(o: JSONObject, key: String): LocalTime? =
         if (!o.has(key) || o.isNull(key)) null else runCatching { LocalTime.parse(o.getString(key)) }.getOrNull()
 
-    /** Val Q: {"v":1,"app":"valq","kind":"avisos","manana":"06:05","noche":"23:00","cama":"23:30"} (null = apagado). */
+    /** Val Q: {"v":1,"app":"valq","kind":"avisos","manana":"06:05","noche":"22:00","cama":"23:30"} (null = apagado). */
     fun parseTimes(message: String): Times? = runCatching {
         val o = JSONObject(message)
         if (o.optInt("v") != 1 || o.optString("app") != "valq" || o.optString("kind") != "avisos") return null
@@ -142,12 +148,27 @@ object Avisos {
         if (Reminder.allowed(context)) {
             when (action) {
                 ACTION_MORNING -> morning(context)
-                ACTION_NIGHT -> simple(context, ID_NIGHT, "🌙 Tu rutina de la noche", "Pendientes de mañana, mochila lista y el celular a cargar lejos de la cama.", "Es hora 🌙")
+                ACTION_NIGHT -> night(context, now.toLocalDate())
                 ACTION_BED -> simple(context, ID_BED, "😴 A la cama", bedText(times(context), now.toLocalTime()), "Es hora 😴")
                 ACTION_PAY -> payNotice(context, dueTomorrow(now.toLocalDate(), pays(context)))
             }
         }
         scheduleAll(context, now.plusSeconds(61))
+    }
+
+    /** El texto del «Cierre de la noche»: la rutina y, debajo, lo que falta anotar hoy (si falta algo). */
+    fun nightText(check: NightCheck.Message?): String = if (check == null) NIGHT_ROUTINE else "$NIGHT_ROUTINE\n${check.text}"
+
+    /** Botones del «Cierre de la noche»: Val Q siempre (ahí está la rutina) y las apps a las que les falta algo. */
+    fun nightActions(check: NightCheck.Message?): List<String> = (listOf("valq") + check?.pending.orEmpty()).distinct().take(3)
+
+    private fun night(context: Context, today: LocalDate) {
+        // Lo del modo prueba no cuenta: la fecha es simulada.
+        val vq = Model.pick(WidgetStore.load(context, "valq")?.takeUnless { it.test }, today)
+        val bt = Model.pick(WidgetStore.load(context, "bitacora")?.takeUnless { it.test }, today)
+        val bf = WidgetStore.load(context, "billeflash")?.let { Model.pick(it, today) }
+        val check = NightCheck.compose(vq, bt, bf)
+        simple(context, ID_NIGHT, "🌙 Cierre de la noche", nightText(check), "Es hora 🌙", nightActions(check))
     }
 
     /** «Mañana te levantas a las 06:05: si te acuestas ahora, duermes 6 h 35 min». */
@@ -195,9 +216,10 @@ object Avisos {
         notify(nm, ID_MORNING, n)
     }
 
-    private fun simple(context: Context, id: Int, title: String, text: String, publicTitle: String) {
+    private fun simple(context: Context, id: Int, title: String, text: String, publicTitle: String, apps: List<String> = emptyList()) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
-        channel(nm, CH_EVENING, "Rutina de la noche y a la cama", NotificationManager.IMPORTANCE_DEFAULT)
+        channel(nm, CH_EVENING, "Cierre de la noche y a la cama", NotificationManager.IMPORTANCE_DEFAULT)
+        val icon = Icon.createWithResource(context, R.drawable.ic_stat_flame)
         val public = Notification.Builder(context, CH_EVENING).setSmallIcon(R.drawable.ic_stat_flame).setContentTitle(publicTitle).build()
         val n = Notification.Builder(context, CH_EVENING)
             .setSmallIcon(R.drawable.ic_stat_flame)
@@ -210,9 +232,12 @@ object Avisos {
             .setPublicVersion(public)
             .setContentIntent(WidgetRenderer.open(context, "valq", urge = false))
             .setAutoCancel(true)
+            .apply { for (app in apps) addAction(Notification.Action.Builder(icon, APP_NAMES[app] ?: app, WidgetRenderer.open(context, app, urge = false)).build()) }
             .build()
         notify(nm, id, n)
     }
+
+    private val APP_NAMES = mapOf("valq" to "Val Q", "bitacora" to "Bitácora", "billeflash" to "BilleFlash")
 
     /** «Internet (Bs 249) · Luz». */
     fun payText(list: List<Pay>): String = list.joinToString(" · ") { p -> if (p.amount != null) "${p.name} (${p.amount})" else p.name }

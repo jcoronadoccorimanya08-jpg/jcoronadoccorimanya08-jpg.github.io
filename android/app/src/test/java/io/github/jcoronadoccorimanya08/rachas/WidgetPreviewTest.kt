@@ -61,15 +61,16 @@ class WidgetPreviewTest {
         left: Int,
         phrase: String,
         badges: Int = 0,
+        notToday: Set<Int> = emptySet(),
     ): JSONObject {
         val dayNumber = (today.toEpochDay() - start.toEpochDay() + 1).toInt()
         val weekStart = start.plusDays(((dayNumber - 1) / 7 * 7).toLong())
         val todayPct = if (dayNumber >= 1) pcts.last() else 0
         val week = JSONObject().put("n", (dayNumber - 1) / 7 + 1).put("start", weekStart.toString()).put("len", 7)
             .put("won", if (dayNumber >= 1) pcts.takeLast((today.toEpochDay() - weekStart.toEpochDay() + 1).toInt()).count { it >= 65 } else 0).put("goal", 6)
-        val names = listOf("Dormir", "Rutina", "Gym", "Bloque", "Lectura").take(coreDone.size)
+        val names = listOf("Dormir", "Rutina", "Gym", "Bloque", "Lectura", "Anki", "Meditar", "Diario", "Noche", "Paseo", "Orden").take(coreDone.size)
         val core = JSONArray()
-        names.forEachIndexed { i, n -> core.put(JSONObject().put("n", n).put("done", coreDone[i]).put("counts", true)) }
+        names.forEachIndexed { i, n -> core.put(JSONObject().put("n", n).put("done", coreDone[i]).put("counts", i !in notToday)) }
         return JSONObject()
             .put("today", today.toString())
             .put("dayNumber", maxOf(0, dayNumber))
@@ -119,7 +120,7 @@ class WidgetPreviewTest {
             .put("savedBs", if (dayNumber >= 1) 1234 else 0)
             .put("horas", if (dayNumber >= 1) 12.5 else 0.0)
             .put("nextStep", next ?: JSONObject.NULL)
-            .put("nextKind", "premio")
+            .put("nextKind", JSONObject.NULL)
             .put("step", 7)
             .put("badges", badges)
             .put("habits", JSONArray(if (dayNumber >= 1) habits.map { (st, pc, t) -> JSONObject().put("s", st).put("p", pc).put("t", t) } else emptyList()))
@@ -149,6 +150,28 @@ class WidgetPreviewTest {
             payload("valq", valqFrame(thu, 12, valqPcts, listOf(true, true, true, false, true), 0, 2, "¡Gran racha! Día ganado", badges = 1)),
             at("2026-11-26T18:40:00"),
         ),
+        // 3.14: núcleo de 9 (no entra con nombres: va «hechos/total» y lo que falta).
+        Triple(
+            "valq-9-nucleo-de-9",
+            payload("valq", valqFrame(thu, 12, valqPcts.dropLast(1) + 55, listOf(true, true, true, false, true, false, true, false, false), 2, 4, "¡Gran racha! Hoy también", badges = 1)),
+            at("2026-11-26T18:40:00"),
+        ),
+        Triple(
+            "valq-10-nucleo-completo",
+            payload("valq", valqFrame(thu, 12, valqPcts, List(9) { true }, 0, 0, "¡Gran racha! Día ganado", badges = 1)),
+            at("2026-11-26T20:10:00"),
+        ),
+        // Sábado: 9 + 2 del fin de semana; uno no cuenta hoy (no entra en el total).
+        Triple(
+            "valq-11-finde-11",
+            payload("valq", valqFrame(LocalDate.parse("2026-11-28"), 14, valqPcts.drop(2) + listOf(78, 40), listOf(true, true, false, false, false, false, false, false, false, false, false), 4, 8, "¡Gran racha! Hoy también", notToday = setOf(10))),
+            at("2026-11-28T10:10:00"),
+        ),
+        Triple(
+            "valq-12-antes-del-ciclo-9",
+            payload("valq", valqFrame(LocalDate.parse("2026-11-08"), 0, emptyList(), List(9) { false }, null, 0, "Tu ciclo está por empezar")),
+            at("2026-11-08T14:00:00"),
+        ),
         Triple("valq-4-sin-datos", null, at("2026-11-08T14:00:00")),
         Triple(
             "valq-5-antes-del-ciclo",
@@ -173,7 +196,13 @@ class WidgetPreviewTest {
         Triple("bitacora-3-sin-datos", null, at("2026-11-08T14:00:00")),
         Triple("bitacora-4-antes-del-ciclo", payload("bitacora", bitacoraFrame(LocalDate.parse("2026-11-08"), 0, emptyList(), false, 7)), at("2026-11-08T14:00:00")),
         Triple("bitacora-5-insignia", payload("bitacora", bitacoraFrame(LocalDate.parse("2026-11-24"), 15, List(14) { if (it == 4) 50 else 100 }, true, 6, badges = 2), accent = "lima"), at("2026-11-24T12:00:00")),
+        Triple("bitacora-6-siete-habitos", payload("bitacora", bitacoraFrame(thu, 9, List(14) { 100 }, false, 5, habits = sampleHabits + listOf(Triple(9, 100, 1), Triple(0, 0, 0)))), at("2026-11-26T18:40:00")),
+        Triple("bitacora-7-diez-habitos", payload("bitacora", bitacoraFrame(thu, 9, List(14) { 100 }, false, 5, habits = tenHabits)), at("2026-11-26T18:40:00")),
+        Triple("bitacora-8-meta-del-ciclo", payload("bitacora", bitacoraFrame(thu, 90, List(14) { 100 }, true, null, habits = tenHabits.map { Triple(90, 100, 1) })), at("2026-11-26T18:40:00")),
     )
+
+    /** Diez hábitos de ejemplo (el máximo de Bitácora 2.12): el último recién agregado, sin días todavía. */
+    private val tenHabits = sampleHabits + listOf(Triple(9, 100, 1), Triple(7, 88, 1), Triple(9, 100, 0), Triple(3, 75, 2), Triple(0, 0, 0))
 
     /** BilleFlash, con montos inventados. */
     private fun billeFrame(today: LocalDate, streak: Int, pcts: List<Int>, spent: Double?, limit: Double?, available: Double?, usePct: Int, closed: Int?, urgent: String?, nextIn: Int? = 9): JSONObject =
@@ -196,16 +225,6 @@ class WidgetPreviewTest {
         Triple("billeflash-5-sin-datos", null, at("2026-11-26T18:40:00")),
         Triple("billeflash-6-soles-vino", JSONObject(billePayload(billeFrame(thu, 3, listOf(100, 100, 100, 75, 0), 1.5, 3.0, 2.8, 50, null, null))).put("cur", "PEN").put("accent", "vino").toString(), at("2026-11-26T17:00:00")),
     )
-
-    /** Mi Diario, con datos inventados (nunca hay texto en el widget). */
-    private fun diarioPayload(streak: Int, closed: Int?, moods: List<Int>): String {
-        val f = JSONObject().put("today", thu.toString()).put("dayNumber", 12).put("streak", streak).put("closedPct", closed ?: JSONObject.NULL)
-            .put("days", days(thu, listOf(100, 100, 75, 100, 100, 100, if (closed != null) 100 else 0), 1))
-            .put("moods", JSONArray(moods.mapIndexed { i, m -> JSONObject().put("d", thu.minusDays((6 - i).toLong()).toString()).put("m", m) }))
-            .put("prompt", "¿Qué conversación te quedó dando vueltas?")
-            .put("yearAgo", JSONObject().put("d", "2025-11-26").put("m", 4))
-        return payload("midiario", f)
-    }
 
     /** Focus Flow, con datos inventados. */
     private fun focusPayload(minutes: Int, stage: Int, label: String, next: String?, reviews: Int, exam: Int?): String {
@@ -277,14 +296,6 @@ class WidgetPreviewTest {
             all.add(name to widgetBitmap("billeflash", now))
         }
         for ((name, json, now) in listOf(
-            Triple("diario-1-sin-escribir", diarioPayload(6, null, listOf(4, 5, 3, 4, 4, 2, 0)), at("2026-11-26T18:40:00")),
-            Triple("diario-2-noche", diarioPayload(6, null, listOf(4, 5, 3, 4, 4, 2, 0)), at("2026-11-26T22:10:00")),
-            Triple("diario-3-escrito", diarioPayload(7, 100, listOf(4, 5, 3, 4, 4, 2, 5)), at("2026-11-26T23:00:00")),
-        )) {
-            store("midiario", json)
-            all.add(name to widgetBitmap("midiario", now))
-        }
-        for ((name, json, now) in listOf(
             Triple("focus-1-semilla", focusPayload(0, 0, "Semilla", "25 min: brota el tronco", 0, null), at("2026-11-26T09:00:00")),
             Triple("focus-2-hojas", focusPayload(75, 3, "Se llena de hojas", "45 min: florece", 2, 12), at("2026-11-26T16:00:00")),
             Triple("focus-3-frutos", focusPayload(190, 5, "Da frutos", null, 0, 1), at("2026-11-26T21:00:00")),
@@ -301,7 +312,6 @@ class WidgetPreviewTest {
             save(all.first { it.first == "valq-1-dia-ganado" }.second, File(res, "preview_valq.png"))
             save(all.first { it.first == "bitacora-1-dia-limpio" }.second, File(res, "preview_bitacora.png"))
             save(all.first { it.first == "billeflash-1-dentro" }.second, File(res, "preview_billeflash.png"))
-            save(all.first { it.first == "diario-3-escrito" }.second, File(res, "preview_diario.png"))
             save(all.first { it.first == "focus-2-hojas" }.second, File(res, "preview_focus.png"))
         }
     }
@@ -360,7 +370,7 @@ class WidgetPreviewTest {
     }
 
     @Test
-    fun recordatorioSoloSiFaltaAnotar() {
+    fun cierreDeLaNocheDiceLoQueFalta() {
         val vqDone = Model.pick(Model.parse(payload("valq", valqFrame(thu, 12, valqPcts, listOf(true, true, true, true), 0, 0, "x"))), thu)
         val vqHalf = Model.pick(Model.parse(payload("valq", valqFrame(thu, 12, valqPcts.dropLast(1) + 45, listOf(true, true, false, false), 2, 6, "x"))), thu)
         val btDone = Model.pick(Model.parse(payload("bitacora", bitacoraFrame(thu, 9, List(14) { 100 }, true, 5))), thu)
@@ -368,28 +378,56 @@ class WidgetPreviewTest {
         val before = Model.pick(Model.parse(payload("valq", valqFrame(LocalDate.parse("2026-11-08"), 0, emptyList(), listOf(false, false, false, false), null, 0, "x"))), LocalDate.parse("2026-11-08"))
         val btBefore = Model.pick(Model.parse(payload("bitacora", bitacoraFrame(LocalDate.parse("2026-11-08"), 0, emptyList(), false, 7))), LocalDate.parse("2026-11-08"))
 
-        assertNull("ya anotaste todo", Reminder.compose(vqDone, btDone))
-        assertNull("el ciclo todavía no empieza", Reminder.compose(before, btBefore))
-        val m = Reminder.compose(vqHalf, btOpen)!!
-        assertEquals("Hora de anotar tu día", m.title)
+        assertNull("ya anotaste todo", NightCheck.compose(vqDone, btDone))
+        assertNull("el ciclo todavía no empieza", NightCheck.compose(before, btBefore))
+        val m = NightCheck.compose(vqHalf, btOpen)!!
         assertTrue(m.text, m.text.contains("45 %") && m.text.contains("faltan 2 hábitos"))
         assertTrue(m.text.contains("Bitácora: marca tu día."))
-        assertEquals("valq", m.app)
-        assertEquals("bitacora", Reminder.compose(vqDone, btOpen)!!.app)
-        // BilleFlash: si no cerraste tu día, el aviso dice «y tus gastos» (sin montos).
+        assertEquals(listOf("valq", "bitacora"), m.pending)
+        assertEquals(listOf("bitacora"), NightCheck.compose(vqDone, btOpen)!!.pending)
+        // BilleFlash: si no cerraste tu día, lo dice (sin montos).
         val bfOpen = Model.pick(Model.parse(billePayload(billeFrame(thu, 6, listOf(100, 0), 28.0, 46.7, 520.0, 60, null, null))), thu)
         val bfClosed = Model.pick(Model.parse(billePayload(billeFrame(thu, 6, listOf(100, 100), 28.0, 46.7, 520.0, 60, 100, null))), thu)
-        val withBf = Reminder.compose(vqDone, btDone, bfOpen)!!
-        assertEquals("Hora de anotar tu día y tus gastos", withBf.title)
-        assertEquals("billeflash", withBf.app)
+        val withBf = NightCheck.compose(vqDone, btDone, bfOpen)!!
+        assertEquals(listOf("billeflash"), withBf.pending)
+        assertTrue(withBf.text, withBf.text.contains("BilleFlash: anota tus gastos"))
         assertFalse(withBf.text, withBf.text.contains("Bs"))
-        assertNull("todo listo, también BilleFlash", Reminder.compose(vqDone, btDone, bfClosed))
-        val dfOpen = Model.pick(Model.parse(diarioPayload(6, null, listOf(4))), thu)
-        assertEquals("midiario", Reminder.compose(vqDone, btDone, bfClosed, dfOpen)!!.app)
-        assertTrue(Reminder.compose(vqDone, btDone, bfClosed, dfOpen)!!.text.contains("Mi Diario: escribe tu día"))
-        assertNull(Reminder.compose(vqDone, btDone, bfClosed, Model.pick(Model.parse(diarioPayload(7, 100, listOf(4))), thu)))
+        assertNull("todo listo, también BilleFlash", NightCheck.compose(vqDone, btDone, bfClosed))
         // Sin datos todavía: igual te recuerda.
-        assertNotNull(Reminder.compose(Model.pick(null, thu), Model.pick(null, thu)))
+        assertNotNull(NightCheck.compose(Model.pick(null, thu), Model.pick(null, thu)))
+        // Mi Diario ya no está: nada lo menciona.
+        assertFalse(m.text.contains("Diario"))
+
+        // El aviso de las 22:00: siempre la rutina de la noche; si falta algo, abajo lo que falta y sus botones.
+        assertEquals(Avisos.NIGHT_ROUTINE, Avisos.nightText(null))
+        assertEquals(listOf("valq"), Avisos.nightActions(null))
+        val full = Avisos.nightText(m)
+        assertTrue(full, full.startsWith(Avisos.NIGHT_ROUTINE) && full.contains("Bitácora: marca tu día."))
+        assertEquals(listOf("valq", "bitacora"), Avisos.nightActions(m))
+        assertEquals(listOf("valq", "bitacora", "billeflash"), Avisos.nightActions(NightCheck.compose(vqHalf, btOpen, bfOpen)))
+        assertEquals(listOf("valq", "billeflash"), Avisos.nightActions(withBf))
+        // Lo que va en la rutina no tiene nada personal (es igual para cualquiera).
+        assertFalse(Avisos.NIGHT_ROUTINE.contains("Bs"))
+    }
+
+    /** Bitácora 2.12: sin premios ni cofres; solo la próxima meta de racha. */
+    @Test
+    fun bitacoraSoloMetaDeRacha() {
+        fun line(next: Int?, streak: Int = 9, evening: Boolean = false) =
+            WidgetRenderer.bitacoraLine(Model.pick(Model.parse(payload("bitacora", bitacoraFrame(thu, streak, List(14) { 100 }, true, next))), thu), evening)
+        assertEquals("Meta: 14 días · faltan 5" to false, line(5))
+        assertEquals("¡Llegaste a la meta del ciclo!" to true, line(null, streak = 90))
+        assertEquals("Marca tu día antes de dormir" to true, line(5, evening = true))
+        listOf(line(5), line(null, 90), line(1, 2)).forEach { (text, _) ->
+            assertFalse(text, text.contains("remio") || text.contains("cofre") || text.contains("Cofre"))
+        }
+        // Hasta 10 hábitos llegan al widget.
+        val ten = Model.pick(Model.parse(payload("bitacora", bitacoraFrame(thu, 9, List(14) { 100 }, false, 5, habits = tenHabits))), thu)
+        assertEquals(10, ten.frame?.habits?.size)
+        // Un color distinto para cada uno, y ninguno igual al rojo de la caída.
+        val pal = Palettes.of("bitacora", "verde")
+        assertEquals(10, pal.habits.distinct().size)
+        assertFalse(pal.habits.contains(pal.fail))
     }
 
     @Test
@@ -412,10 +450,6 @@ class WidgetPreviewTest {
     fun horasDelReloj() {
         assertEquals(at("2026-11-26T21:00:00"), Ticker.nextTick(at("2026-11-26T18:40:00")))
         assertEquals(at("2026-11-27T00:00:30"), Ticker.nextTick(at("2026-11-26T21:00:00")))
-        assertEquals(at("2026-11-26T22:30:00"), Ticker.nextReminder(at("2026-11-26T18:40:00")))
-        assertEquals(at("2026-11-27T22:30:00"), Ticker.nextReminder(at("2026-11-26T22:30:00")))
-        // Cada uno elige su hora (por ejemplo, 22:00).
-        assertEquals(at("2026-11-26T22:00:00"), Ticker.nextReminder(at("2026-11-26T18:40:00"), java.time.LocalTime.of(22, 0)))
         assertEquals("S/ 2,7", Texts.money(2.7, "PEN"))
         assertEquals("Bs 28", Texts.money(28.0, "BOB"))
     }

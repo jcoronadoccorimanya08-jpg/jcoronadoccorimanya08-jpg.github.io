@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- «Todo en uno», 4×3: una fila por app con lo de hoy. Cada fila abre su app. Bitácora solo números; Mi Diario nunca
-     muestra lo que escribes; BilleFlash sin montos en modo discreto. -->
+<!-- «Todo en uno», 4×3: una fila por app con lo de hoy. Cada fila abre su app. Bitácora solo números; BilleFlash sin
+     montos en modo discreto. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/background"
     android:layout_width="match_parent"
@@ -159,43 +159,6 @@
 
             <TextView
                 android:id="@+id/todo_val_focusflow"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:gravity="end"
-                android:maxLines="1"
-                android:paddingStart="8dp"
-                android:text="—"
-                android:textColor="#FFA0ABBB"
-                android:textSize="13sp" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/todo_row_midiario"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:minHeight="32dp">
-
-            <TextView
-                android:layout_width="28dp"
-                android:layout_height="wrap_content"
-                android:text="📖"
-                android:textSize="16sp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-medium"
-                android:text="Mi Diario"
-                android:textColor="#FFF2F5F9"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/todo_val_midiario"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"

@@ -248,11 +248,6 @@ class ValQActivity : TwaLauncherActivity() {
     override val appKey = "valq"
 }
 
-class DiarioActivity : TwaLauncherActivity() {
-    override val path = "/diario/"
-    override val appKey = "midiario"
-}
-
 class FocusActivity : TwaLauncherActivity() {
     override val path = "/focus-flow/"
     override val appKey = "focusflow"
