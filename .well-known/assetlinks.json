@@ -4,7 +4,7 @@
     "target": {
       "namespace": "android_app",
       "package_name": "io.github.jcoronadoccorimanya08.rachas",
-      "sha256_cert_fingerprints": ["34:D5:61:BB:0A:D7:1F:41:14:84:10:1D:FC:11:19:AE:92:16:F3:E2:93:3C:60:10:07:7D:D0:2B:0B:79:55:22"]
+      "sha256_cert_fingerprints": ["34:D5:61:BB:0A:D7:1F:41:14:84:10:1D:FC:11:19:AE:92:16:F3:E2:93:3C:60:10:07:7D:D0:2B:0B:79:55:22", "8C:36:FF:D9:DF:9C:BC:B9:09:38:0F:77:95:04:78:BA:D9:F4:B5:BC:E0:A8:2C:CF:78:40:97:E1:65:2E:71:3F"]
     }
   }
 ]
